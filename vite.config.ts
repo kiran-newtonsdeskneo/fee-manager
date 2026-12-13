@@ -6,7 +6,7 @@ import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 // Edit REPO_NAME if your GitHub repository name is different
-const REPO_NAME = 'fee-manager';
+const REPO_NAME = 'newtons-desk';
 const BASE_PATH = `/${REPO_NAME}/`;
 
 export default defineConfig(() => {
@@ -97,7 +97,7 @@ export default defineConfig(() => {
       }),
       {
         name: 'copy-unbundled-src-assets',
-        apply: 'build',
+        apply: 'build' as const,
         closeBundle(error?: Error): void {
           if (error) {
             return;
