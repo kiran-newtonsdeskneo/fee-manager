@@ -150,7 +150,7 @@ export const StudentFormScreen: React.FC<StudentFormScreenProps> = ({
 
   return (
     <div
-      className="md:fixed md:inset-0 md:z-50 md:flex md:items-center md:justify-center md:bg-slate-900/50 md:p-4"
+      className="fixed inset-0 z-50 overflow-y-auto bg-slate-50 px-4 py-4 md:flex md:items-center md:justify-center md:bg-slate-900/50 md:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget && !saving) onCancel();
       }}
@@ -165,12 +165,12 @@ export const StudentFormScreen: React.FC<StudentFormScreenProps> = ({
             <button
               type="button"
               onClick={onCancel}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-white px-3.5 py-2 text-base font-semibold text-slate-700 shadow-sm border border-slate-200 hover:bg-slate-50 md:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+              className="inline-flex min-h-[52px] items-center gap-2 rounded-xl bg-white px-3.5 py-2 text-[17px] font-semibold text-slate-700 shadow-sm border border-slate-200 hover:bg-slate-50 md:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
             >
               <ArrowLeft className="h-5 w-5" />
               <span>{t.backButton}</span>
             </button>
-            <h2 className="truncate text-xl font-bold text-slate-900">
+            <h2 className="truncate text-[22px] md:text-xl font-bold text-slate-900">
               {isEditing ? t.editStudentTitle : t.addStudentTitle}
             </h2>
           </div>
@@ -189,19 +189,22 @@ export const StudentFormScreen: React.FC<StudentFormScreenProps> = ({
         <form
           onSubmit={handleSubmit}
           noValidate
-          className="space-y-4 rounded-2xl bg-white p-5 shadow-sm border border-slate-100 md:rounded-none md:bg-transparent md:p-0 md:shadow-none md:border-0"
+          className="space-y-4 rounded-2xl bg-white p-4 shadow-sm border border-slate-100 md:rounded-none md:bg-transparent md:p-0 md:shadow-none md:border-0"
         >
           {error && (
             <div
               role="alert"
-              className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-base font-medium text-red-700"
+              className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[17px] md:text-base font-medium text-red-700"
             >
               {error}
             </div>
           )}
 
           <div>
-            <label htmlFor="st-name" className="block text-base font-semibold text-slate-800">
+            <label
+              htmlFor="st-name"
+              className="block text-[17px] md:text-base font-semibold text-slate-800"
+            >
               {t.studentNameLabel} *
             </label>
             <input
@@ -210,12 +213,15 @@ export const StudentFormScreen: React.FC<StudentFormScreenProps> = ({
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="mt-1.5 w-full min-h-[48px] rounded-xl border border-slate-200 px-3.5 py-2.5 text-base text-slate-900 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
+              className="mt-1.5 w-full min-h-[52px] md:min-h-[48px] rounded-xl border border-slate-200 px-3.5 py-2.5 text-[17px] md:text-base text-slate-900 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
             />
           </div>
 
           <div>
-            <label htmlFor="st-guardian" className="block text-base font-semibold text-slate-800">
+            <label
+              htmlFor="st-guardian"
+              className="block text-[17px] md:text-base font-semibold text-slate-800"
+            >
               {t.guardianNameLabel} *
             </label>
             <input
@@ -224,12 +230,15 @@ export const StudentFormScreen: React.FC<StudentFormScreenProps> = ({
               required
               value={guardianName}
               onChange={(e) => setGuardianName(e.target.value)}
-              className="mt-1.5 w-full min-h-[48px] rounded-xl border border-slate-200 px-3.5 py-2.5 text-base text-slate-900 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
+              className="mt-1.5 w-full min-h-[52px] md:min-h-[48px] rounded-xl border border-slate-200 px-3.5 py-2.5 text-[17px] md:text-base text-slate-900 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
             />
           </div>
 
           <div>
-            <label htmlFor="st-phone" className="block text-base font-semibold text-slate-800">
+            <label
+              htmlFor="st-phone"
+              className="block text-[17px] md:text-base font-semibold text-slate-800"
+            >
               {t.phoneLabel} *
             </label>
             <input
@@ -238,13 +247,16 @@ export const StudentFormScreen: React.FC<StudentFormScreenProps> = ({
               required
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
-              className="mt-1.5 w-full min-h-[48px] rounded-xl border border-slate-200 px-3.5 py-2.5 text-base text-slate-900 tabular-nums focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
+              className="mt-1.5 w-full min-h-[52px] md:min-h-[48px] rounded-xl border border-slate-200 px-3.5 py-2.5 text-[17px] md:text-base text-slate-900 tabular-nums focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
             />
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label htmlFor="st-class" className="block text-base font-semibold text-slate-800">
+              <label
+                htmlFor="st-class"
+                className="block text-[17px] md:text-base font-semibold text-slate-800"
+              >
                 {t.selectClassLabel} *
               </label>
               <select
@@ -252,7 +264,7 @@ export const StudentFormScreen: React.FC<StudentFormScreenProps> = ({
                 value={classId}
                 disabled={isEditing}
                 onChange={(e) => handleClassChange(e.target.value)}
-                className="mt-1.5 w-full min-h-[48px] rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-base text-slate-900 disabled:bg-slate-100 disabled:text-slate-600 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
+                className="mt-1.5 w-full min-h-[52px] md:min-h-[48px] rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-[17px] md:text-base text-slate-900 disabled:bg-slate-100 disabled:text-slate-600 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
               >
                 {activeClasses.map((cls) => (
                   <option key={cls.id} value={cls.id}>
@@ -263,7 +275,10 @@ export const StudentFormScreen: React.FC<StudentFormScreenProps> = ({
             </div>
 
             <div>
-              <label htmlFor="st-roll" className="block text-base font-semibold text-slate-800">
+              <label
+                htmlFor="st-roll"
+                className="block text-[17px] md:text-base font-semibold text-slate-800"
+              >
                 {t.rollNumberLabel} *
               </label>
               <input
@@ -272,14 +287,17 @@ export const StudentFormScreen: React.FC<StudentFormScreenProps> = ({
                 required
                 value={roll}
                 onChange={(e) => setRoll(e.target.value)}
-                className="mt-1.5 w-full min-h-[48px] rounded-xl border border-slate-200 px-3.5 py-2.5 text-base text-slate-900 tabular-nums focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
+                className="mt-1.5 w-full min-h-[52px] md:min-h-[48px] rounded-xl border border-slate-200 px-3.5 py-2.5 text-[17px] md:text-base text-slate-900 tabular-nums focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
               />
             </div>
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label htmlFor="st-fee" className="block text-base font-semibold text-slate-800">
+              <label
+                htmlFor="st-fee"
+                className="block text-[17px] md:text-base font-semibold text-slate-800"
+              >
                 {t.monthlyFeeLabel} (₹) *
               </label>
               <input
@@ -291,12 +309,15 @@ export const StudentFormScreen: React.FC<StudentFormScreenProps> = ({
                 required
                 value={monthlyFee}
                 onChange={(e) => setMonthlyFee(e.target.value)}
-                className="mt-1.5 w-full min-h-[48px] rounded-xl border border-slate-200 px-3.5 py-2.5 text-base text-slate-900 tabular-nums focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
+                className="mt-1.5 w-full min-h-[52px] md:min-h-[48px] rounded-xl border border-slate-200 px-3.5 py-2.5 text-[17px] md:text-base text-slate-900 tabular-nums focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
               />
             </div>
 
             <div>
-              <label htmlFor="st-join" className="block text-base font-semibold text-slate-800">
+              <label
+                htmlFor="st-join"
+                className="block text-[17px] md:text-base font-semibold text-slate-800"
+              >
                 {t.joinDateLabel} *
               </label>
               <input
@@ -305,14 +326,17 @@ export const StudentFormScreen: React.FC<StudentFormScreenProps> = ({
                 required
                 value={joinDate}
                 onChange={(e) => setJoinDate(e.target.value)}
-                className="mt-1.5 w-full min-h-[48px] rounded-xl border border-slate-200 px-3.5 py-2.5 text-base text-slate-900 tabular-nums focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
+                className="mt-1.5 w-full min-h-[52px] md:min-h-[48px] rounded-xl border border-slate-200 px-3.5 py-2.5 text-[17px] md:text-base text-slate-900 tabular-nums focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
               />
             </div>
           </div>
 
           {!isEditing && (
             <div>
-              <label htmlFor="st-opening" className="block text-base font-semibold text-slate-800">
+              <label
+                htmlFor="st-opening"
+                className="block text-[17px] md:text-base font-semibold text-slate-800"
+              >
                 {t.openingDuesLabel}
               </label>
               <input
@@ -324,25 +348,25 @@ export const StudentFormScreen: React.FC<StudentFormScreenProps> = ({
                 value={openingDues}
                 onChange={(e) => setOpeningDues(e.target.value)}
                 placeholder="0"
-                className="mt-1.5 w-full min-h-[48px] rounded-xl border border-slate-200 px-3.5 py-2.5 text-base text-slate-900 tabular-nums focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
+                className="mt-1.5 w-full min-h-[52px] md:min-h-[48px] rounded-xl border border-slate-200 px-3.5 py-2.5 text-[17px] md:text-base text-slate-900 tabular-nums focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
               />
-              <p className="mt-1 text-sm text-slate-500">{t.openingDuesHint}</p>
+              <p className="mt-1 text-[15px] md:text-sm text-slate-500">{t.openingDuesHint}</p>
             </div>
           )}
 
-          <div className="flex gap-3 pt-2">
+          <div className="flex flex-col-reverse gap-2.5 pt-2 md:flex-row md:gap-3">
             <button
               type="button"
               disabled={saving}
               onClick={onCancel}
-              className="flex-1 min-h-[48px] rounded-xl border border-slate-200 bg-white px-4 py-3 text-base font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+              className="w-full md:flex-1 min-h-[52px] md:min-h-[48px] rounded-xl border border-slate-200 bg-white px-4 py-3 text-[17px] md:text-base font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
             >
               {t.cancelButton}
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="flex-1 min-h-[48px] rounded-xl bg-[#00C896] px-4 py-3 text-base font-bold text-white shadow-sm hover:bg-[#00b386] active:scale-[0.99] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2"
+              className="w-full md:flex-1 min-h-[52px] md:min-h-[48px] rounded-xl bg-[#00C896] px-4 py-3 text-[17px] md:text-base font-bold text-white shadow-sm hover:bg-[#00b386] active:scale-[0.99] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2"
             >
               {saving ? t.savingButton : t.saveButton}
             </button>

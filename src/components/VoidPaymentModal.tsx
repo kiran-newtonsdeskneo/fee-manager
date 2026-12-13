@@ -91,25 +91,27 @@ export const VoidPaymentModal: React.FC<VoidPaymentModalProps> = ({
   return (
     <>
       <div
-        className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+        className="fixed inset-0 z-50 flex flex-col overflow-y-auto bg-white px-4 py-4 md:items-center md:justify-center md:bg-slate-900/50 md:p-4"
         role="dialog"
         aria-modal="true"
         aria-label={t.voidPaymentTitle}
       >
-        <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+        <div className="w-full md:max-w-md md:rounded-2xl md:bg-white md:p-6 md:shadow-xl">
           <div className="flex items-center justify-between gap-3">
-            <h3 className="text-xl font-bold text-slate-900">{t.voidPaymentTitle}</h3>
+            <h3 className="text-[22px] md:text-xl font-bold text-slate-900">
+              {t.voidPaymentTitle}
+            </h3>
             <button
               type="button"
               onClick={onClose}
               aria-label={t.closeButton}
-              className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+              className="flex h-12 w-12 md:h-11 md:w-11 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
             >
-              <X className="h-5 w-5" />
+              <X className="h-6 w-6 md:h-5 md:w-5" />
             </button>
           </div>
 
-          <div className="mt-3 rounded-xl bg-slate-50 border border-slate-200 px-4 py-3 text-base">
+          <div className="mt-3 rounded-xl bg-slate-50 border border-slate-200 px-4 py-3 text-[17px] md:text-base">
             <p className="font-bold text-slate-900 tabular-nums">
               {payment.id} · {formatRupees(payment.amount)}
             </p>
@@ -119,7 +121,7 @@ export const VoidPaymentModal: React.FC<VoidPaymentModalProps> = ({
           {error && (
             <div
               role="alert"
-              className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-base font-medium text-red-700"
+              className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[17px] md:text-base font-medium text-red-700"
             >
               {error}
             </div>
@@ -127,7 +129,10 @@ export const VoidPaymentModal: React.FC<VoidPaymentModalProps> = ({
 
           <form onSubmit={handleFormSubmit} className="mt-4 space-y-4">
             <div>
-              <label htmlFor="void-reason" className="block text-base font-semibold text-slate-800">
+              <label
+                htmlFor="void-reason"
+                className="block text-[17px] md:text-base font-semibold text-slate-800"
+              >
                 {t.voidReasonInputLabel} *
               </label>
               <textarea
@@ -136,21 +141,21 @@ export const VoidPaymentModal: React.FC<VoidPaymentModalProps> = ({
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
                 placeholder={t.voidReasonPlaceholder}
-                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-base text-slate-900 placeholder:text-slate-400 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/30"
+                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-[17px] md:text-base text-slate-900 placeholder:text-slate-400 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/30"
               />
             </div>
 
-            <div className="flex gap-3">
+            <div className="flex flex-col-reverse gap-2.5 md:flex-row md:gap-3">
               <button
                 type="button"
                 onClick={onClose}
-                className="flex-1 min-h-[48px] rounded-xl border border-slate-200 bg-white px-4 py-3 text-base font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+                className="w-full md:flex-1 min-h-[52px] md:min-h-[48px] rounded-xl border border-slate-200 bg-white px-4 py-3 text-[17px] md:text-base font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
               >
                 {t.cancelButton}
               </button>
               <button
                 type="submit"
-                className="flex-1 min-h-[48px] rounded-xl bg-red-600 px-4 py-3 text-base font-bold text-white hover:bg-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:ring-offset-2"
+                className="w-full md:flex-1 min-h-[52px] md:min-h-[48px] rounded-xl bg-red-600 px-4 py-3 text-[17px] md:text-base font-bold text-white hover:bg-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:ring-offset-2"
               >
                 {t.continueToConfirmButton}
               </button>

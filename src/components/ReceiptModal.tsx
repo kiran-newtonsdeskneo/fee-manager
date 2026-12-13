@@ -11,9 +11,9 @@ import {
 } from 'lucide-react';
 import { formatRupees, translations } from '../i18n/translations';
 import { AppConfigDoc, ClassDoc, Language, PaymentDoc, StudentDoc } from '../types';
+import { buildReceiptMessageFromTemplate } from '../utils/messageTemplates';
 import {
   amountToWords,
-  buildWhatsAppReceiptText,
   formatDateDDMMYYYY,
   getPaymentMethodLabel,
 } from '../utils/numberToWords';
@@ -73,18 +73,13 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
   const words = amountToWords(payment.amount, lang);
   const formattedDate = formatDateDDMMYYYY(payment.paidOn);
 
-  const shareMessage = buildWhatsAppReceiptText({
+  const shareMessage = buildReceiptMessageFromTemplate({
     lang,
-    instituteName,
-    receiptId: payment.id,
-    paidOn: payment.paidOn,
-    studentName,
-    roll: student?.roll,
-    className: classDoc?.name,
-    amount: payment.amount,
-    method: payment.method,
-    balanceDue: currentBalance,
-    voided: payment.voided,
+    appConfig,
+    payment,
+    student,
+    classDoc,
+    receivedByName,
   });
 
   const handleCopy = async () => {
@@ -268,20 +263,20 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-base font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+            className="inline-flex min-h-[52px] items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-[17px] font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
           >
             <ArrowLeft className="h-5 w-5" />
             <span>{t.backButton}</span>
           </button>
-          <h2 className="text-lg font-bold text-slate-900">
+          <h2 className="truncate text-[22px] font-bold text-slate-900">
             {justSaved ? t.paymentSavedHeader : t.receiptTitle}
           </h2>
-          <div className="w-10" aria-hidden="true" />
+          <div className="w-12" aria-hidden="true" />
         </div>
 
         {/* Receipt container */}
-        <div className="mx-auto w-full max-w-lg p-4 md:p-0">
-          <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 shadow-xl sm:p-6">
+        <div className="w-full px-4 py-4 md:mx-auto md:max-w-lg md:p-0">
+          <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 shadow-xl md:p-6">
             {/* Desktop close X button */}
             <button
               type="button"
@@ -306,7 +301,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
 
             {/* Small "Payment saved" header when just saved */}
             {justSaved && (
-              <div className="mb-3 flex items-center gap-2 text-base font-bold text-emerald-700 md:pr-12">
+              <div className="mb-3 flex items-center gap-2 text-[17px] md:text-base font-bold text-emerald-700 md:pr-12">
                 <Check className="h-5 w-5 shrink-0" />
                 <span>{t.paymentSavedHeader}</span>
               </div>
@@ -319,29 +314,33 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                   ₹
                 </div>
                 <div className="min-w-0">
-                  <h3 className="text-xl font-extrabold text-slate-900 break-words">
+                  <h3 className="text-[18px] md:text-xl font-extrabold text-slate-900 break-words">
                     {instituteName}
                   </h3>
                   {instituteAddress && (
-                    <p className="text-base text-slate-600 break-words">{instituteAddress}</p>
+                    <p className="text-[15px] md:text-base text-slate-600 break-words">
+                      {instituteAddress}
+                    </p>
                   )}
                   {institutePhone && (
-                    <p className="text-base text-slate-600 tabular-nums">{institutePhone}</p>
+                    <p className="text-[15px] md:text-base text-slate-600 tabular-nums">
+                      {institutePhone}
+                    </p>
                   )}
                 </div>
               </div>
 
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                <span className="text-base font-bold uppercase tracking-wide text-slate-500">
+                <span className="text-[15px] md:text-base font-bold uppercase tracking-wide text-slate-500">
                   {t.receiptTitle}
                 </span>
                 {payment.hasPendingWrites ? (
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 border border-amber-200 px-3 py-1 text-base font-semibold text-amber-800">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 border border-amber-200 px-3 py-1 text-[15px] md:text-base font-semibold text-amber-800">
                     <Clock className="h-4 w-4 shrink-0" />
                     <span>{t.pendingSyncBadge}</span>
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-base font-semibold text-emerald-800">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-[15px] md:text-base font-semibold text-emerald-800">
                     <Check className="h-4 w-4 shrink-0" />
                     <span>{t.savedSyncedBadge}</span>
                   </span>
@@ -351,7 +350,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
 
             {/* Void reason banner */}
             {payment.voided && (
-              <div className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-base text-red-800">
+              <div className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[17px] md:text-base text-red-800">
                 <p className="font-bold">{t.cancelledLabel}</p>
                 {payment.voidReason && (
                   <p className="mt-0.5">
@@ -363,7 +362,9 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
 
             {/* Amount hero box */}
             <div className="mt-4 rounded-xl bg-emerald-50/70 border border-emerald-200/80 p-4 text-center">
-              <p className="text-base font-medium text-slate-600">{t.amountColumn}</p>
+              <p className="text-[15px] md:text-base font-medium text-slate-600">
+                {t.amountColumn}
+              </p>
               <p
                 className={`mt-1 text-3xl font-extrabold tabular-nums ${
                   payment.voided ? 'line-through text-red-600' : 'text-emerald-800'
@@ -371,51 +372,65 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
               >
                 {formatRupees(payment.amount)}
               </p>
-              <p className="mt-1.5 text-base font-medium text-slate-700">{words}</p>
+              <p className="mt-1.5 text-[15px] md:text-base font-medium text-slate-700">{words}</p>
             </div>
 
             {/* Receipt details */}
             <dl className="mt-4 grid grid-cols-1 gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2">
               <div>
-                <dt className="text-base text-slate-500">{t.receiptNoLabel}</dt>
-                <dd className="text-base font-bold text-slate-900 tabular-nums">{payment.id}</dd>
+                <dt className="text-[15px] md:text-base text-slate-500">{t.receiptNoLabel}</dt>
+                <dd className="text-[17px] md:text-base font-bold text-slate-900 tabular-nums">
+                  {payment.id}
+                </dd>
               </div>
               <div>
-                <dt className="text-base text-slate-500">{t.receiptDateLabel}</dt>
-                <dd className="text-base font-bold text-slate-900 tabular-nums">{formattedDate}</dd>
+                <dt className="text-[15px] md:text-base text-slate-500">{t.receiptDateLabel}</dt>
+                <dd className="text-[17px] md:text-base font-bold text-slate-900 tabular-nums">
+                  {formattedDate}
+                </dd>
               </div>
               <div>
-                <dt className="text-base text-slate-500">{t.studentColumn}</dt>
-                <dd className="text-base font-bold text-slate-900">{studentName}</dd>
+                <dt className="text-[15px] md:text-base text-slate-500">{t.studentColumn}</dt>
+                <dd className="text-[17px] md:text-base font-bold text-slate-900">{studentName}</dd>
               </div>
               <div>
-                <dt className="text-base text-slate-500">
+                <dt className="text-[15px] md:text-base text-slate-500">
                   {t.classLabel} / {t.rollLabel}
                 </dt>
-                <dd className="text-base font-semibold text-slate-900 tabular-nums">
+                <dd className="text-[17px] md:text-base font-semibold text-slate-900 tabular-nums">
                   {className} · {t.rollLabel} {roll}
                 </dd>
               </div>
               <div>
-                <dt className="text-base text-slate-500">{t.guardianLabel}</dt>
-                <dd className="text-base font-semibold text-slate-900">{guardianName}</dd>
+                <dt className="text-[15px] md:text-base text-slate-500">{t.guardianLabel}</dt>
+                <dd className="text-[17px] md:text-base font-semibold text-slate-900">
+                  {guardianName}
+                </dd>
               </div>
               <div>
-                <dt className="text-base text-slate-500">{t.methodColumn}</dt>
-                <dd className="text-base font-semibold text-slate-900">{methodLabel}</dd>
+                <dt className="text-[15px] md:text-base text-slate-500">{t.methodColumn}</dt>
+                <dd className="text-[17px] md:text-base font-semibold text-slate-900">
+                  {methodLabel}
+                </dd>
               </div>
               <div>
-                <dt className="text-base text-slate-500">{t.receivedByLabel}</dt>
-                <dd className="text-base font-semibold text-slate-900">{receivedByName}</dd>
+                <dt className="text-[15px] md:text-base text-slate-500">{t.receivedByLabel}</dt>
+                <dd className="text-[17px] md:text-base font-semibold text-slate-900">
+                  {receivedByName}
+                </dd>
               </div>
               <div>
-                <dt className="text-base text-slate-500">{t.balanceAfterPaymentLabel}</dt>
-                <dd className="mt-0.5 text-base">{renderBalanceText()}</dd>
+                <dt className="text-[15px] md:text-base text-slate-500">
+                  {t.balanceAfterPaymentLabel}
+                </dt>
+                <dd className="mt-0.5 text-[17px] md:text-base">{renderBalanceText()}</dd>
               </div>
               {payment.note && (
                 <div className="sm:col-span-2">
-                  <dt className="text-base text-slate-500">{t.noteOptionalLabel}</dt>
-                  <dd className="text-base font-medium text-slate-800 break-words">
+                  <dt className="text-[15px] md:text-base text-slate-500">
+                    {t.noteOptionalLabel}
+                  </dt>
+                  <dd className="text-[17px] md:text-base font-medium text-slate-800 break-words">
                     {payment.note}
                   </dd>
                 </div>
@@ -427,7 +442,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
               <button
                 type="button"
                 onClick={() => onShareWhatsApp(payment)}
-                className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-base font-bold text-[#008c69] transition hover:bg-emerald-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+                className="flex min-h-[52px] md:min-h-[48px] w-full items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[17px] md:text-base font-bold text-[#008c69] transition hover:bg-emerald-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
               >
                 <MessageCircle className="h-5 w-5 shrink-0" />
                 <span>{t.shareWhatsAppButton}</span>
@@ -437,7 +452,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                 <button
                   type="button"
                   onClick={() => void handleCopy()}
-                  className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-base font-semibold text-slate-800 transition hover:bg-slate-50 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+                  className="flex min-h-[52px] md:min-h-[48px] w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-[17px] md:text-base font-semibold text-slate-800 transition hover:bg-slate-50 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
                 >
                   {copied ? (
                     <>
@@ -455,7 +470,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-base font-semibold text-slate-800 transition hover:bg-slate-50 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+                  className="flex min-h-[52px] md:min-h-[48px] w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-[17px] md:text-base font-semibold text-slate-800 transition hover:bg-slate-50 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
                 >
                   <Printer className="h-5 w-5 shrink-0" />
                   <span>{t.printReceiptButton}</span>
@@ -465,7 +480,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="flex min-h-[48px] w-full items-center justify-center rounded-xl bg-[#00C896] px-4 py-3 text-base font-bold text-white shadow-sm transition hover:bg-[#00b386] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2"
+                className="flex min-h-[52px] md:min-h-[48px] w-full items-center justify-center rounded-xl bg-[#00C896] px-4 py-3 text-[17px] md:text-base font-bold text-white shadow-sm transition hover:bg-[#00b386] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2"
               >
                 {t.closeButton}
               </button>

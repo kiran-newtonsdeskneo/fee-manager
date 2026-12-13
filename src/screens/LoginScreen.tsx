@@ -54,7 +54,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     }
   };
 
-  const illustrationSrc = import.meta.env.BASE_URL + 'login-illustration.jpeg';
+  const illustrationSrc = import.meta.env.BASE_URL + 'login-illustration.png';
 
   return (
     <div className="relative min-h-screen w-full overflow-x-hidden bg-[#F8FAFC] lg:grid lg:grid-cols-2">
@@ -69,7 +69,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             type="button"
             onClick={() => onChangeLang('bn')}
             aria-pressed={lang === 'bn'}
-            className={`min-h-[44px] whitespace-nowrap shrink-0 rounded-full px-4 text-base font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2 ${
+            className={`min-h-[52px] md:min-h-[44px] whitespace-nowrap shrink-0 rounded-full px-4 text-[17px] md:text-base font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2 ${
               lang === 'bn'
                 ? 'bg-[#00C896] text-white'
                 : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
@@ -81,7 +81,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             type="button"
             onClick={() => onChangeLang('en')}
             aria-pressed={lang === 'en'}
-            className={`min-h-[44px] whitespace-nowrap shrink-0 rounded-full px-4 text-base font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2 ${
+            className={`min-h-[52px] md:min-h-[44px] whitespace-nowrap shrink-0 rounded-full px-4 text-[17px] md:text-base font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2 ${
               lang === 'en'
                 ? 'bg-[#00C896] text-white'
                 : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
@@ -107,10 +107,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           <img
             src={illustrationSrc}
             alt="Fee Manager illustration"
-            width={560}
-            height={560}
+            width={1280}
+            height={1023}
             loading="eager"
-            className="mt-8 h-auto w-full max-w-[560px] rounded-2xl shadow-sm"
+            className="mt-8 mx-auto block h-auto w-full max-w-[560px] object-contain"
           />
         </div>
       </section>
@@ -125,13 +125,15 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             ₹
           </div>
 
-          <h1 className="mt-5 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
+          <h1 className="mt-5 text-[22px] font-extrabold tracking-tight text-slate-900 md:text-3xl">
             {t.signInHeading}
           </h1>
-          <p className="mt-2 text-base leading-relaxed text-slate-600">{t.signInSubtitle}</p>
+          <p className="mt-2 text-[17px] md:text-base leading-relaxed text-slate-600">
+            {t.signInSubtitle}
+          </p>
 
           {!isOnline && (
-            <div className="mt-5 flex items-center gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-base font-medium text-amber-900">
+            <div className="mt-5 flex items-center gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[17px] md:text-base font-medium text-amber-900">
               <WifiOff className="h-5 w-5 shrink-0 text-amber-700" />
               <span>{t.errNeedsInternet}</span>
             </div>
@@ -140,7 +142,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           {displayError && (
             <div
               role="alert"
-              className="mt-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-base font-medium text-red-700"
+              className="mt-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[17px] md:text-base font-medium text-red-700"
             >
               {displayError}
             </div>
@@ -148,7 +150,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
           <form onSubmit={handleSubmit} className="mt-6 space-y-4" noValidate>
             <div>
-              <label htmlFor="login-email" className="block text-base font-semibold text-slate-800">
+              <label
+                htmlFor="login-email"
+                className="block text-[17px] md:text-base font-semibold text-slate-800"
+              >
                 {t.emailLabel}
               </label>
               <div className="relative mt-1.5">
@@ -160,7 +165,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder={t.emailPlaceholder}
-                  className="min-h-[48px] w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-11 pr-4 text-base text-slate-900 shadow-xs placeholder:text-slate-400 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/30"
+                  className="min-h-[52px] md:min-h-[48px] w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-11 pr-4 text-[17px] md:text-base text-slate-900 shadow-xs placeholder:text-slate-400 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/30"
                 />
               </div>
             </div>
@@ -168,7 +173,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             <div>
               <label
                 htmlFor="login-password"
-                className="block text-base font-semibold text-slate-800"
+                className="block text-[17px] md:text-base font-semibold text-slate-800"
               >
                 {t.passwordLabel}
               </label>
@@ -181,13 +186,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder={t.passwordPlaceholder}
-                  className="min-h-[48px] w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-11 pr-12 text-base text-slate-900 shadow-xs placeholder:text-slate-400 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/30"
+                  className="min-h-[52px] md:min-h-[48px] w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-11 pr-14 md:pr-12 text-[17px] md:text-base text-slate-900 shadow-xs placeholder:text-slate-400 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/30"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}
                   aria-label={showPassword ? t.hidePassword : t.showPassword}
-                  className="absolute right-1.5 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+                  className="absolute right-1.5 top-1/2 flex h-12 w-12 md:h-11 md:w-11 -translate-y-1/2 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
                 >
                   {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
                 </button>
@@ -197,7 +202,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             <button
               type="submit"
               disabled={loading || !isOnline}
-              className="mt-2 min-h-[48px] w-full rounded-xl bg-[#00C896] px-4 py-3 text-base font-bold text-white shadow-sm transition hover:bg-[#00b386] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2 disabled:opacity-50"
+              className="mt-2 min-h-[52px] md:min-h-[48px] w-full rounded-xl bg-[#00C896] px-4 py-3 text-[17px] md:text-base font-bold text-white shadow-sm transition hover:bg-[#00b386] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2 disabled:opacity-50"
             >
               {!isOnline ? t.needsInternetLabel : loading ? t.loggingIn : t.loginButton}
             </button>

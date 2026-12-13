@@ -69,29 +69,38 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
   return (
     <div className="space-y-4 pb-20 lg:pb-6">
       {role === 'teacher' && (
-        <div className="rounded-xl bg-slate-100 px-3.5 py-2 text-base font-medium text-slate-700">
+        <div className="rounded-xl bg-slate-100 px-4 py-2.5 text-[17px] md:text-base font-medium text-slate-700">
           {t.readOnlyBadge}
         </div>
       )}
 
       {/* Toolbar: stacked on mobile/tablet, unified toolbar on desktop */}
       <div className="flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between lg:rounded-2xl lg:bg-white lg:p-3.5 lg:shadow-sm lg:border lg:border-slate-100">
-        <div className="relative w-full lg:max-w-xs">
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={t.searchPlaceholder}
-            className="w-full min-h-[48px] rounded-2xl border border-slate-200 bg-white pl-11 pr-4 py-2.5 text-base text-slate-900 placeholder:text-slate-400 shadow-sm lg:min-h-[44px] lg:rounded-xl lg:shadow-none focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
-          />
+        <div className="w-full lg:max-w-xs">
+          <label
+            htmlFor="students-search"
+            className="block mb-1.5 text-[17px] font-semibold text-slate-800 md:sr-only"
+          >
+            {t.searchLabel}
+          </label>
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
+            <input
+              id="students-search"
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={t.searchPlaceholder}
+              className="w-full min-h-[52px] md:min-h-[48px] rounded-2xl border border-slate-200 bg-white pl-11 pr-4 py-2.5 text-[17px] md:text-base text-slate-900 placeholder:text-slate-400 shadow-sm lg:min-h-[44px] lg:rounded-xl lg:shadow-none focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
+            />
+          </div>
         </div>
 
         <div className="flex items-center gap-2 overflow-x-auto pb-1 lg:flex-1 lg:flex-wrap lg:overflow-visible lg:pb-0">
           <button
             type="button"
             onClick={() => onSelectClassId('all')}
-            className={`min-h-[44px] shrink-0 rounded-xl px-4 py-2 text-base font-semibold transition whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-1 ${
+            className={`min-h-[52px] md:min-h-[44px] shrink-0 rounded-xl px-4 py-2 text-[17px] md:text-base font-semibold transition whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-1 ${
               selectedClassId === 'all'
                 ? 'bg-[#00C896] text-white shadow-sm'
                 : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
@@ -105,7 +114,7 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
               key={cls.id}
               type="button"
               onClick={() => onSelectClassId(cls.id)}
-              className={`min-h-[44px] shrink-0 rounded-xl px-4 py-2 text-base font-semibold transition whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-1 ${
+              className={`min-h-[52px] md:min-h-[44px] shrink-0 rounded-xl px-4 py-2 text-[17px] md:text-base font-semibold transition whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-1 ${
                 selectedClassId === cls.id
                   ? 'bg-[#00C896] text-white shadow-sm'
                   : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
@@ -131,10 +140,12 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
       {loading ? (
         <ListSkeleton />
       ) : filteredStudents.length === 0 ? (
-        <div className="rounded-2xl bg-white p-8 text-center shadow-sm border border-slate-100">
+        <div className="rounded-2xl bg-white p-4 md:p-8 text-center shadow-sm border border-slate-100">
           <Users className="mx-auto h-10 w-10 text-slate-300" />
-          <h3 className="mt-3 text-lg font-bold text-slate-800">{t.noStudentsTitle}</h3>
-          <p className="mt-1 text-base text-slate-600">{t.noStudentsDesc}</p>
+          <h3 className="mt-3 text-[18px] md:text-lg font-bold text-slate-800">
+            {t.noStudentsTitle}
+          </h3>
+          <p className="mt-1 text-[17px] md:text-base text-slate-600">{t.noStudentsDesc}</p>
         </div>
       ) : (
         <>
@@ -150,14 +161,14 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
                   key={student.id}
                   type="button"
                   onClick={() => onOpenStudent(student.id)}
-                  className="flex w-full min-h-[76px] items-center justify-between gap-3 rounded-2xl bg-white px-4 py-3.5 text-left shadow-sm border border-slate-100 hover:border-emerald-200 active:scale-[0.99] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+                  className="flex w-full min-h-[72px] md:min-h-[76px] items-center justify-between gap-3 rounded-2xl bg-white p-4 md:px-4 md:py-3.5 text-left shadow-sm border border-slate-100 hover:border-emerald-200 active:scale-[0.99] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 min-w-0">
-                      <p className="truncate text-lg font-bold text-slate-900">{student.name}</p>
+                      <p className="truncate text-[18px] font-bold text-slate-900">{student.name}</p>
                       <SyncBadge hasPendingWrites={student.hasPendingWrites} lang={lang} />
                     </div>
-                    <p className="mt-0.5 truncate text-base text-slate-600">
+                    <p className="mt-0.5 truncate text-[15px] md:text-base text-slate-600">
                       {student.guardianName}
                       <span className="mx-1.5 text-slate-300">·</span>
                       <span className="tabular-nums">
@@ -174,7 +185,7 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
 
                   <div className="flex flex-col items-end gap-1 shrink-0">
                     <span
-                      className={`text-lg font-bold tabular-nums ${
+                      className={`text-[18px] font-bold tabular-nums ${
                         isDue
                           ? 'text-red-600'
                           : isAdvance
@@ -187,15 +198,15 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
                         : formatRupees(student.balance)}
                     </span>
                     {isDue ? (
-                      <span className="inline-block rounded-lg bg-red-50 px-2.5 py-0.5 text-sm font-semibold text-red-700">
+                      <span className="inline-block rounded-lg bg-red-50 px-2.5 py-0.5 text-[14px] md:text-sm font-semibold text-red-700">
                         {t.statusDue}
                       </span>
                     ) : isAdvance ? (
-                      <span className="inline-block rounded-lg bg-emerald-50 px-2.5 py-0.5 text-sm font-semibold text-emerald-700">
+                      <span className="inline-block rounded-lg bg-emerald-50 px-2.5 py-0.5 text-[14px] md:text-sm font-semibold text-emerald-700">
                         {t.statusAdvance}
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-0.5 text-sm font-semibold text-slate-700">
+                      <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-0.5 text-[14px] md:text-sm font-semibold text-slate-700">
                         <Check className="h-3.5 w-3.5" />
                         <span>{t.statusPaid}</span>
                       </span>
@@ -335,7 +346,7 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
           type="button"
           onClick={onAddStudent}
           aria-label={t.addStudent}
-          className="fixed bottom-24 right-4 z-30 flex h-14 items-center gap-2 rounded-2xl bg-[#00C896] px-5 text-base font-bold text-white shadow-lg hover:bg-[#00b386] active:scale-[0.97] transition lg:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2"
+          className="fixed bottom-24 right-4 z-30 flex min-h-[52px] md:h-14 items-center gap-2 rounded-2xl bg-[#00C896] px-5 text-[17px] md:text-base font-bold text-white shadow-lg hover:bg-[#00b386] active:scale-[0.97] transition lg:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2"
         >
           <Plus className="h-6 w-6" />
           <span>{t.addStudent}</span>

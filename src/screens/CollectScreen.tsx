@@ -312,31 +312,42 @@ export const CollectScreen: React.FC<CollectScreenProps> = ({
     <div className="space-y-6 pb-20 lg:pb-8">
       {/* Payment Collection Section */}
       {!selectedStudent ? (
-        <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-100 sm:p-5">
+        <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-100 md:p-5">
           <div>
-            <p className="text-sm font-bold uppercase tracking-wide text-[#008c69]">
+            <p className="text-[15px] md:text-sm font-bold uppercase tracking-wide text-[#008c69]">
               {t.collectStep1Badge}
             </p>
-            <h2 className="mt-0.5 text-xl font-bold text-slate-900">
+            <h2 className="mt-0.5 text-[18px] md:text-xl font-bold text-slate-900">
               {t.collectChooseStudentTitle}
             </h2>
           </div>
 
-          <div className="relative mt-4">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={t.collectSearchPlaceholder}
-              className="min-h-[48px] w-full rounded-xl border border-slate-200 bg-white pl-11 pr-4 py-2.5 text-base text-slate-900 placeholder:text-slate-400 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/30"
-            />
+          <div className="mt-4">
+            <label
+              htmlFor="collect-search"
+              className="block mb-1.5 text-[17px] font-semibold text-slate-800 md:sr-only"
+            >
+              {t.searchLabel}
+            </label>
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
+              <input
+                id="collect-search"
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={t.collectSearchPlaceholder}
+                className="min-h-[52px] md:min-h-[48px] w-full rounded-xl border border-slate-200 bg-white pl-11 pr-4 py-2.5 text-[17px] md:text-base text-slate-900 placeholder:text-slate-400 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/30"
+              />
+            </div>
           </div>
 
           {filteredStudents.length === 0 ? (
-            <div className="mt-5 rounded-xl bg-slate-50 p-6 text-center">
+            <div className="mt-5 rounded-xl bg-slate-50 p-4 md:p-6 text-center">
               <Users className="mx-auto h-10 w-10 text-slate-300" />
-              <p className="mt-2 text-base font-semibold text-slate-700">{t.noStudentsTitle}</p>
+              <p className="mt-2 text-[17px] md:text-base font-semibold text-slate-700">
+                {t.noStudentsTitle}
+              </p>
             </div>
           ) : (
             <div className="mt-4 grid grid-cols-1 gap-2.5 md:grid-cols-2">
@@ -347,42 +358,44 @@ export const CollectScreen: React.FC<CollectScreenProps> = ({
                     key={stu.id}
                     type="button"
                     onClick={() => handleSelectStudent(stu)}
-                    className="flex min-h-[68px] w-full items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-left transition hover:border-[#00C896] hover:bg-emerald-50/30 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+                    className="flex min-h-[72px] md:min-h-[68px] w-full items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 md:px-4 md:py-3 text-left transition hover:border-[#00C896] hover:bg-emerald-50/30 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
                   >
                     <div className="min-w-0">
-                      <p className="truncate text-base font-bold text-slate-900">{stu.name}</p>
-                      <p className="mt-0.5 truncate text-base text-slate-600">
+                      <p className="truncate text-[18px] md:text-base font-bold text-slate-900">
+                        {stu.name}
+                      </p>
+                      <p className="mt-0.5 truncate text-[15px] md:text-base text-slate-600">
                         {cls?.name || '-'} · {t.rollLabel} {stu.roll}
                       </p>
-                      <p className="truncate text-sm text-slate-500">
+                      <p className="truncate text-[15px] md:text-sm text-slate-500">
                         {stu.guardianName} · {stu.phone}
                       </p>
                     </div>
                     <div className="shrink-0 text-right flex flex-col items-end gap-1">
                       {stu.balance > 0 ? (
                         <>
-                          <span className="text-lg font-extrabold text-red-600 tabular-nums">
+                          <span className="text-[18px] font-extrabold text-red-600 tabular-nums">
                             {formatRupees(stu.balance)}
                           </span>
-                          <span className="rounded-lg bg-red-50 px-2.5 py-0.5 text-sm font-semibold text-red-700">
+                          <span className="rounded-lg bg-red-50 px-2.5 py-0.5 text-[14px] md:text-sm font-semibold text-red-700">
                             {t.statusDue}
                           </span>
                         </>
                       ) : stu.balance < 0 ? (
                         <>
-                          <span className="text-base font-extrabold text-emerald-700 tabular-nums">
+                          <span className="text-[18px] md:text-base font-extrabold text-emerald-700 tabular-nums">
                             {t.advanceLabel} {formatRupees(Math.abs(stu.balance))}
                           </span>
-                          <span className="rounded-lg bg-emerald-50 px-2.5 py-0.5 text-sm font-semibold text-emerald-700">
+                          <span className="rounded-lg bg-emerald-50 px-2.5 py-0.5 text-[14px] md:text-sm font-semibold text-emerald-700">
                             {t.statusAdvance}
                           </span>
                         </>
                       ) : (
                         <>
-                          <span className="text-base font-bold text-slate-700 tabular-nums">
+                          <span className="text-[18px] md:text-base font-bold text-slate-700 tabular-nums">
                             {formatRupees(0)}
                           </span>
-                          <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-0.5 text-sm font-semibold text-slate-700">
+                          <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-0.5 text-[14px] md:text-sm font-semibold text-slate-700">
                             <Check className="h-3.5 w-3.5" />
                             <span>{t.statusPaid}</span>
                           </span>
@@ -396,14 +409,16 @@ export const CollectScreen: React.FC<CollectScreenProps> = ({
           )}
         </section>
       ) : (
-        <section className="mx-auto w-full max-w-2xl rounded-2xl bg-white p-4 shadow-sm border border-slate-100 sm:p-6">
-          <div className="flex flex-wrap items-start justify-between gap-3">
+        <section className="mx-auto w-full max-w-2xl rounded-2xl bg-white p-4 shadow-sm border border-slate-100 md:p-6">
+          <div className="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-start md:justify-between">
             <div>
-              <p className="text-sm font-bold uppercase tracking-wide text-[#008c69]">
+              <p className="text-[15px] md:text-sm font-bold uppercase tracking-wide text-[#008c69]">
                 {t.collectStep2Badge}
               </p>
-              <h2 className="mt-0.5 text-xl font-bold text-slate-900">{selectedStudent.name}</h2>
-              <p className="text-base text-slate-600">
+              <h2 className="mt-0.5 text-[18px] md:text-xl font-bold text-slate-900">
+                {selectedStudent.name}
+              </h2>
+              <p className="text-[15px] md:text-base text-slate-600">
                 {classMap.get(selectedStudent.classId)?.name || '-'} · {t.rollLabel}{' '}
                 {selectedStudent.roll} · {selectedStudent.guardianName}
               </p>
@@ -411,7 +426,7 @@ export const CollectScreen: React.FC<CollectScreenProps> = ({
             <button
               type="button"
               onClick={handleChangeStudent}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-base font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+              className="inline-flex w-full md:w-auto min-h-[52px] md:min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-[17px] md:text-base font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
             >
               <ArrowLeftRight className="h-4 w-4" />
               <span>{t.changeStudentButton}</span>
@@ -420,14 +435,16 @@ export const CollectScreen: React.FC<CollectScreenProps> = ({
 
           {/* Current dues banner above the form */}
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
-            <span className="text-base font-semibold text-slate-700">{t.currentBalance}</span>
+            <span className="text-[17px] md:text-base font-semibold text-slate-700">
+              {t.currentBalance}
+            </span>
             {renderBalanceBannerValue(selectedStudent.balance)}
           </div>
 
           {error && (
             <div
               role="alert"
-              className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-base font-medium text-red-700"
+              className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[17px] md:text-base font-medium text-red-700"
             >
               {error}
             </div>
@@ -435,7 +452,10 @@ export const CollectScreen: React.FC<CollectScreenProps> = ({
 
           <form onSubmit={handleSubmit} className="mt-5 space-y-4" noValidate>
             <div>
-              <label htmlFor="collect-amount" className="block text-base font-semibold text-slate-800">
+              <label
+                htmlFor="collect-amount"
+                className="block text-[17px] md:text-base font-semibold text-slate-800"
+              >
                 {t.amountRupeesLabel} *
               </label>
               <div className="relative mt-1.5">
@@ -449,7 +469,7 @@ export const CollectScreen: React.FC<CollectScreenProps> = ({
                   value={amountInput}
                   onChange={(e) => setAmountInput(e.target.value)}
                   placeholder={t.amountPlaceholder}
-                  className="min-h-[52px] w-full rounded-xl border border-slate-200 bg-white pl-11 pr-4 py-2.5 text-xl font-bold text-slate-900 tabular-nums placeholder:text-base placeholder:font-normal placeholder:text-slate-400 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/30"
+                  className="min-h-[52px] w-full rounded-xl border border-slate-200 bg-white pl-11 pr-4 py-2.5 text-xl font-bold text-slate-900 tabular-nums placeholder:text-[17px] md:placeholder:text-base placeholder:font-normal placeholder:text-slate-400 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/30"
                 />
               </div>
 
@@ -458,7 +478,7 @@ export const CollectScreen: React.FC<CollectScreenProps> = ({
                   <button
                     type="button"
                     onClick={() => setAmountInput(String(selectedStudent.balance))}
-                    className="inline-flex min-h-[44px] items-center text-base font-semibold text-[#008c69] underline underline-offset-4 hover:text-[#006b4f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] rounded-lg px-1"
+                    className="inline-flex min-h-[52px] md:min-h-[44px] items-center text-[17px] md:text-base font-semibold text-[#008c69] underline underline-offset-4 hover:text-[#006b4f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] rounded-lg px-1"
                   >
                     {t.useFullDueLink.replace('{amount}', formatRupees(selectedStudent.balance))}
                   </button>
@@ -467,7 +487,7 @@ export const CollectScreen: React.FC<CollectScreenProps> = ({
             </div>
 
             <div>
-              <span className="block text-base font-semibold text-slate-800">
+              <span className="block text-[17px] md:text-base font-semibold text-slate-800">
                 {t.paymentMethodLabel} *
               </span>
               <div className="mt-1.5 grid grid-cols-3 gap-2">
@@ -479,7 +499,7 @@ export const CollectScreen: React.FC<CollectScreenProps> = ({
                       type="button"
                       onClick={() => setMethod(opt.key)}
                       aria-pressed={active}
-                      className={`min-h-[48px] rounded-xl border px-3 py-2 text-base font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] ${
+                      className={`min-h-[52px] md:min-h-[48px] rounded-xl border px-3 py-2 text-[17px] md:text-base font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] ${
                         active
                           ? 'border-[#00C896] bg-[#00C896] text-white shadow-sm'
                           : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
@@ -493,7 +513,10 @@ export const CollectScreen: React.FC<CollectScreenProps> = ({
             </div>
 
             <div>
-              <label htmlFor="collect-date" className="block text-base font-semibold text-slate-800">
+              <label
+                htmlFor="collect-date"
+                className="block text-[17px] md:text-base font-semibold text-slate-800"
+              >
                 {t.paymentDateLabel} *
               </label>
               <div className="relative mt-1.5">
@@ -506,13 +529,16 @@ export const CollectScreen: React.FC<CollectScreenProps> = ({
                     setPaidOn(e.target.value);
                     setLockedOverrideApproved(false);
                   }}
-                  className="min-h-[48px] w-full rounded-xl border border-slate-200 bg-white pl-11 pr-4 py-2.5 text-base text-slate-900 tabular-nums focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/30"
+                  className="min-h-[52px] md:min-h-[48px] w-full rounded-xl border border-slate-200 bg-white pl-11 pr-4 py-2.5 text-[17px] md:text-base text-slate-900 tabular-nums focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/30"
                 />
               </div>
             </div>
 
             <div>
-              <label htmlFor="collect-note" className="block text-base font-semibold text-slate-800">
+              <label
+                htmlFor="collect-note"
+                className="block text-[17px] md:text-base font-semibold text-slate-800"
+              >
                 {t.noteOptionalLabel}
               </label>
               <input
@@ -521,14 +547,14 @@ export const CollectScreen: React.FC<CollectScreenProps> = ({
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
                 placeholder={t.notePlaceholder}
-                className="mt-1.5 min-h-[48px] w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-base text-slate-900 placeholder:text-slate-400 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/30"
+                className="mt-1.5 min-h-[52px] md:min-h-[48px] w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-[17px] md:text-base text-slate-900 placeholder:text-slate-400 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/30"
               />
             </div>
 
             <button
               type="submit"
               disabled={saving || versionBlocked}
-              className="mt-2 flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-[#00C896] px-4 py-3 text-base font-bold text-white shadow-sm transition hover:bg-[#00b386] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2 disabled:opacity-50"
+              className="mt-2 flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-[#00C896] px-4 py-3 text-[17px] md:text-base font-bold text-white shadow-sm transition hover:bg-[#00b386] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2 disabled:opacity-50"
             >
               <CheckCircle2 className="h-5 w-5 shrink-0" />
               <span>{saving ? t.savingButton : t.savePaymentButton}</span>
@@ -538,11 +564,13 @@ export const CollectScreen: React.FC<CollectScreenProps> = ({
       )}
 
       {/* Recent payments (latest 20) */}
-      <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-100 sm:p-5">
-        <h3 className="text-lg font-bold text-slate-900">{t.recentPaymentsHeading}</h3>
+      <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-100 md:p-5">
+        <h3 className="text-[18px] md:text-lg font-bold text-slate-900">
+          {t.recentPaymentsHeading}
+        </h3>
 
         {recentPayments.length === 0 ? (
-          <p className="mt-3 text-base text-slate-500">{t.noPaymentsYet}</p>
+          <p className="mt-3 text-[17px] md:text-base text-slate-500">{t.noPaymentsYet}</p>
         ) : (
           <>
             {/* Mobile & tablet list */}
@@ -555,11 +583,11 @@ export const CollectScreen: React.FC<CollectScreenProps> = ({
                     <button
                       type="button"
                       onClick={() => onOpenReceipt(p)}
-                      className="min-w-0 flex-1 min-h-[48px] text-left rounded-lg py-1 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+                      className="min-w-0 flex-1 min-h-[72px] md:min-h-[48px] text-left rounded-lg py-2 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
                     >
                       <div className="flex flex-wrap items-center gap-1.5">
                         <p
-                          className={`truncate text-base font-bold ${
+                          className={`truncate text-[18px] md:text-base font-bold ${
                             p.voided ? 'line-through text-slate-400' : 'text-slate-900'
                           }`}
                         >
@@ -567,12 +595,12 @@ export const CollectScreen: React.FC<CollectScreenProps> = ({
                         </p>
                         <SyncBadge hasPendingWrites={p.hasPendingWrites} lang={lang} />
                         {p.voided && (
-                          <span className="rounded-md bg-red-100 px-2 py-0.5 text-sm font-bold text-red-700">
+                          <span className="rounded-md bg-red-100 px-2 py-0.5 text-[14px] md:text-sm font-bold text-red-700">
                             {t.cancelledLabel}
                           </span>
                         )}
                       </div>
-                      <p className="mt-0.5 text-base text-slate-600 tabular-nums">
+                      <p className="mt-0.5 text-[15px] md:text-base text-slate-600 tabular-nums">
                         {getPaymentMethodLabel(p.method, lang)} · {formatDateDDMMYYYY(p.paidOn)}
                         {timeStr ? ` ${timeStr}` : ''}
                       </p>
@@ -580,7 +608,7 @@ export const CollectScreen: React.FC<CollectScreenProps> = ({
 
                     <div className="flex items-center gap-2 shrink-0">
                       <span
-                        className={`text-base font-extrabold tabular-nums ${
+                        className={`text-[18px] md:text-base font-extrabold tabular-nums ${
                           p.voided ? 'line-through text-slate-400' : 'text-emerald-700'
                         }`}
                       >
@@ -594,7 +622,7 @@ export const CollectScreen: React.FC<CollectScreenProps> = ({
                         }}
                         aria-label={t.shareWhatsAppButton}
                         title={t.shareWhatsAppButton}
-                        className="flex h-11 w-11 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-[#008c69] hover:bg-emerald-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+                        className="flex h-12 w-12 md:h-11 md:w-11 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-[#008c69] hover:bg-emerald-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
                       >
                         <MessageCircle className="h-5 w-5" />
                       </button>

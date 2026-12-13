@@ -1,8 +1,10 @@
 import { deleteApp, initializeApp } from 'firebase/app';
 import {
+  EmailAuthProvider,
   User,
   createUserWithEmailAndPassword,
   onAuthStateChanged,
+  reauthenticateWithCredential,
   signInWithEmailAndPassword,
   signOut,
   getAuth as getSecondaryAuth,
@@ -35,6 +37,10 @@ import {
   ChargeDoc,
   ClassDoc,
   ClassDuesDiff,
+  MonthlyFeeBillableStudent,
+  MonthlyFeeClassSummary,
+  MonthlyFeePreviewResult,
+  MonthlyFeeSkippedStudent,
   PaymentDoc,
   PaymentMethod,
   RecalculatePreviewResult,
@@ -85,6 +91,24 @@ function logFirestoreError(context: string, err: unknown): Error {
     console.error(`[Firestore Error] (${context}):`, err);
   }
   return err instanceof Error ? err : new Error(msg);
+}
+
+export function extractFirestoreIndexInfo(err: unknown): {
+  isIndexError: boolean;
+  url: string | null;
+  message: string;
+} {
+  const code =
+    err && typeof err === 'object' && 'code' in err ? String((err as { code: string }).code) : '';
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  const isIndexError =
+    code === 'failed-precondition' || msg.toLowerCase().includes('index');
+  const urlMatch = msg.match(/https:\/\/console\.firebase\.google\.com\/[^\s)"']+/);
+  return {
+    isIndexError,
+    url: urlMatch ? urlMatch[0] : null,
+    message: msg,
+  };
 }
 
 function commitBatchNonBlocking(batch: ReturnType<typeof writeBatch>): void {
@@ -146,6 +170,20 @@ export async function clearOfflineData(uid: string): Promise<void> {
   } finally {
     resetFirebaseSingletons();
   }
+}
+
+export async function reauthenticateCurrentUser(password: string): Promise<void> {
+  assertOnline();
+  if (!isFirebaseConfigured()) {
+    throw new Error('FIREBASE_NOT_CONFIGURED');
+  }
+  const { auth } = getFirebaseServices();
+  const user = auth.currentUser;
+  if (!user || !user.email) {
+    throw new Error('NO_AUTH_USER');
+  }
+  const credential = EmailAuthProvider.credential(user.email, password);
+  await reauthenticateWithCredential(user, credential);
 }
 
 export function generateId(): string {
@@ -412,6 +450,10 @@ function mapAppConfigSnap(snap: DocumentSnapshot): AppConfigDoc {
       phone: '',
       minVersion: APP_VERSION,
       lockedUntilMonth: '',
+      whatsappReceiptTemplateEn: '',
+      whatsappReceiptTemplateBn: '',
+      dueReminderTemplateEn: '',
+      dueReminderTemplateBn: '',
       schemaVersion: SCHEMA_VERSION,
       hasPendingWrites,
     };
@@ -427,6 +469,14 @@ function mapAppConfigSnap(snap: DocumentSnapshot): AppConfigDoc {
     phone: String(data.phone ?? ''),
     minVersion,
     lockedUntilMonth: String(data.lockedUntilMonth ?? ''),
+    whatsappReceiptTemplateEn:
+      typeof data.whatsappReceiptTemplateEn === 'string' ? data.whatsappReceiptTemplateEn : '',
+    whatsappReceiptTemplateBn:
+      typeof data.whatsappReceiptTemplateBn === 'string' ? data.whatsappReceiptTemplateBn : '',
+    dueReminderTemplateEn:
+      typeof data.dueReminderTemplateEn === 'string' ? data.dueReminderTemplateEn : '',
+    dueReminderTemplateBn:
+      typeof data.dueReminderTemplateBn === 'string' ? data.dueReminderTemplateBn : '',
     schemaVersion: Number(data.schemaVersion ?? SCHEMA_VERSION),
     hasPendingWrites,
   };
@@ -484,6 +534,67 @@ export async function saveAppConfig(input: {
     entity: 'settings',
     entityId: 'appConfig',
     summary: `Updated institute profile (${input.instituteName.trim()})`,
+    by: input.byUid,
+  });
+
+  commitBatchNonBlocking(batch);
+  await Promise.resolve();
+}
+
+export async function saveMessageTemplates(input: {
+  whatsappReceiptTemplateEn?: string;
+  whatsappReceiptTemplateBn?: string;
+  dueReminderTemplateEn?: string;
+  dueReminderTemplateBn?: string;
+  currentConfig?: AppConfigDoc | null;
+  byUid: string;
+  role: UserRole;
+}): Promise<void> {
+  assertWritesAllowed();
+  if (input.role !== 'admin') {
+    throw Object.assign(new Error('PERMISSION_DENIED'), { code: 'permission-denied' });
+  }
+  const receiptEn =
+    input.whatsappReceiptTemplateEn ?? input.currentConfig?.whatsappReceiptTemplateEn ?? '';
+  const receiptBn =
+    input.whatsappReceiptTemplateBn ?? input.currentConfig?.whatsappReceiptTemplateBn ?? '';
+  const dueEn =
+    input.dueReminderTemplateEn ?? input.currentConfig?.dueReminderTemplateEn ?? '';
+  const dueBn =
+    input.dueReminderTemplateBn ?? input.currentConfig?.dueReminderTemplateBn ?? '';
+
+  if (
+    receiptEn.length > 1000 ||
+    receiptBn.length > 1000 ||
+    dueEn.length > 1000 ||
+    dueBn.length > 1000
+  ) {
+    throw new Error('TEMPLATE_TOO_LONG');
+  }
+
+  const { db } = getFirebaseServices();
+  const batch = writeBatch(db);
+  const configRef = doc(db, 'settings', 'appConfig');
+
+  batch.set(
+    configRef,
+    {
+      whatsappReceiptTemplateEn: receiptEn,
+      whatsappReceiptTemplateBn: receiptBn,
+      dueReminderTemplateEn: dueEn,
+      dueReminderTemplateBn: dueBn,
+      minVersion: input.currentConfig?.minVersion ?? APP_VERSION,
+      lockedUntilMonth: input.currentConfig?.lockedUntilMonth ?? '',
+      schemaVersion: SCHEMA_VERSION,
+    },
+    { merge: true }
+  );
+
+  addAuditLogToBatch(batch, {
+    action: 'update',
+    entity: 'settings',
+    entityId: 'appConfig',
+    summary: 'Updated WhatsApp message templates',
     by: input.byUid,
   });
 
@@ -1081,6 +1192,335 @@ export async function voidPayment(input: {
 
   commitBatchNonBlocking(batch);
   await Promise.resolve();
+}
+
+export async function voidCharge(input: {
+  charge: ChargeDoc;
+  reason: string;
+  studentName?: string;
+  byUid: string;
+  role: UserRole;
+}): Promise<void> {
+  assertWritesAllowed();
+
+  if (input.role !== 'admin') {
+    throw Object.assign(new Error('PERMISSION_DENIED'), { code: 'permission-denied' });
+  }
+  if (input.charge.voided) {
+    throw new Error('ALREADY_VOIDED_CHARGE');
+  }
+  const reason = input.reason.trim();
+  if (!reason) {
+    throw new Error('VOID_CHARGE_REASON_REQUIRED');
+  }
+
+  const { db } = getFirebaseServices();
+  const amount = toIntMoney(input.charge.amount);
+  const batch = writeBatch(db);
+
+  // Only voided and voidReason may change on a charge document
+  batch.update(doc(db, 'charges', input.charge.id), {
+    voided: true,
+    voidReason: reason,
+  });
+
+  batch.update(doc(db, 'students', input.charge.studentId), {
+    balance: increment(-amount),
+  });
+
+  batch.update(doc(db, 'classes', input.charge.classId), {
+    totalDues: increment(-amount),
+  });
+
+  addAuditLogToBatch(batch, {
+    action: 'void',
+    entity: 'charge',
+    entityId: input.charge.id,
+    summary: `Voided charge ${input.charge.id} (₹${amount}${input.studentName ? `, ${input.studentName}` : ''}): ${reason}`,
+    by: input.byUid,
+  });
+
+  commitBatchNonBlocking(batch);
+  await Promise.resolve();
+}
+
+function getMonthEndISO(yyyyMm: string): string {
+  const [yStr, mStr] = yyyyMm.split('-');
+  const y = Number(yStr);
+  const m = Number(mStr);
+  const lastDay = new Date(y, m, 0).getDate();
+  return `${yStr}-${mStr}-${String(lastDay).padStart(2, '0')}`;
+}
+
+export async function previewMonthlyFees(input: {
+  month: string; // YYYY-MM
+  classIds: string[] | 'all';
+  role: UserRole;
+  lockedUntilMonth?: string;
+}): Promise<MonthlyFeePreviewResult> {
+  assertWritesAllowed();
+  assertOnline();
+
+  if (input.role !== 'admin') {
+    throw Object.assign(new Error('PERMISSION_DENIED'), { code: 'permission-denied' });
+  }
+  if (!/^\d{4}-\d{2}$/.test(input.month)) {
+    throw new Error('INVALID_MONTH');
+  }
+  if (
+    input.lockedUntilMonth &&
+    /^\d{4}-\d{2}$/.test(input.lockedUntilMonth) &&
+    input.month <= input.lockedUntilMonth
+  ) {
+    throw new Error(`GENERATE_MONTH_LOCKED:${input.lockedUntilMonth}`);
+  }
+
+  const { db } = getFirebaseServices();
+  const [chargesSnap, studentsSnap, classesSnap] = await Promise.all([
+    getDocsFromServer(query(collection(db, 'charges'), where('month', '==', input.month))),
+    getDocsFromServer(collection(db, 'students')),
+    getDocsFromServer(collection(db, 'classes')),
+  ]);
+
+  const classMap = new Map<string, ClassDoc>();
+  classesSnap.docs.forEach((d) => {
+    const cls = mapClassDoc(d.id, d.data(), d.metadata.hasPendingWrites);
+    classMap.set(d.id, cls);
+  });
+
+  const existingStudentIds = new Set<string>();
+  chargesSnap.docs.forEach((d) => {
+    const data = d.data();
+    const type = String(data.type ?? '');
+    const sid = String(data.studentId ?? '');
+    if ((type === 'monthly' || d.id === generateMonthlyChargeId(sid, input.month)) && sid) {
+      existingStudentIds.add(sid);
+    }
+  });
+
+  const selectedClassSet =
+    input.classIds === 'all' ? null : new Set(input.classIds.filter(Boolean));
+  const monthEndISO = getMonthEndISO(input.month);
+
+  const billable: MonthlyFeeBillableStudent[] = [];
+  const skipped: MonthlyFeeSkippedStudent[] = [];
+  const classSummaryMap = new Map<string, MonthlyFeeClassSummary>();
+
+  const allStudents = studentsSnap.docs
+    .map((d) => mapStudentDoc(d.id, d.data(), d.metadata.hasPendingWrites))
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  for (const stu of allStudents) {
+    const cls = classMap.get(stu.classId);
+    if (selectedClassSet) {
+      if (!selectedClassSet.has(stu.classId)) continue;
+    } else if (!cls || !cls.active) {
+      continue;
+    }
+
+    const className = cls?.name || '-';
+    const fee = toIntMoney(stu.monthlyFee);
+
+    if (!stu.active) {
+      skipped.push({
+        studentId: stu.id,
+        name: stu.name,
+        roll: stu.roll,
+        classId: stu.classId,
+        className,
+        monthlyFee: fee,
+        reason: 'inactive',
+      });
+      continue;
+    }
+
+    if (existingStudentIds.has(stu.id)) {
+      skipped.push({
+        studentId: stu.id,
+        name: stu.name,
+        roll: stu.roll,
+        classId: stu.classId,
+        className,
+        monthlyFee: fee,
+        reason: 'already_generated',
+      });
+      continue;
+    }
+
+    if (stu.joinDate && stu.joinDate > monthEndISO) {
+      skipped.push({
+        studentId: stu.id,
+        name: stu.name,
+        roll: stu.roll,
+        classId: stu.classId,
+        className,
+        monthlyFee: fee,
+        reason: 'joined_after_month',
+      });
+      continue;
+    }
+
+    if (!Number.isInteger(fee) || fee <= 0) {
+      skipped.push({
+        studentId: stu.id,
+        name: stu.name,
+        roll: stu.roll,
+        classId: stu.classId,
+        className,
+        monthlyFee: fee,
+        reason: 'zero_fee',
+      });
+      continue;
+    }
+
+    billable.push({
+      studentId: stu.id,
+      name: stu.name,
+      roll: stu.roll,
+      classId: stu.classId,
+      className,
+      amount: fee,
+    });
+
+    const existingSummary = classSummaryMap.get(stu.classId);
+    if (existingSummary) {
+      existingSummary.studentCount += 1;
+      existingSummary.totalAmount += fee;
+    } else {
+      classSummaryMap.set(stu.classId, {
+        classId: stu.classId,
+        className,
+        studentCount: 1,
+        totalAmount: fee,
+      });
+    }
+  }
+
+  const classSummaries = Array.from(classSummaryMap.values()).sort((a, b) =>
+    a.className.localeCompare(b.className)
+  );
+  const totalAmount = billable.reduce((sum, item) => sum + item.amount, 0);
+
+  return {
+    month: input.month,
+    billable,
+    skipped,
+    classSummaries,
+    totalAmount,
+  };
+}
+
+export interface MonthlyFeeGenerationResult {
+  totalChunks: number;
+  succeededChunks: number;
+  failedChunkIndex: number | null; // 1-based
+  createdCount: number;
+  createdAmount: number;
+  error?: unknown;
+}
+
+export async function generateMonthlyFeesInChunks(input: {
+  month: string;
+  billable: MonthlyFeeBillableStudent[];
+  byUid: string;
+  role: UserRole;
+  lockedUntilMonth?: string;
+  onProgress?: (currentChunk: number, totalChunks: number) => void;
+}): Promise<MonthlyFeeGenerationResult> {
+  assertWritesAllowed();
+  assertOnline();
+
+  if (input.role !== 'admin') {
+    throw Object.assign(new Error('PERMISSION_DENIED'), { code: 'permission-denied' });
+  }
+  if (
+    input.lockedUntilMonth &&
+    /^\d{4}-\d{2}$/.test(input.lockedUntilMonth) &&
+    input.month <= input.lockedUntilMonth
+  ) {
+    throw new Error(`GENERATE_MONTH_LOCKED:${input.lockedUntilMonth}`);
+  }
+
+  const { db } = getFirebaseServices();
+  const chunks = chunkArray(input.billable, 150);
+  const totalChunks = chunks.length;
+  let succeededChunks = 0;
+  let createdCount = 0;
+  let createdAmount = 0;
+
+  for (let i = 0; i < chunks.length; i++) {
+    const chunk = chunks[i];
+    input.onProgress?.(i + 1, totalChunks);
+
+    const batch = writeBatch(db);
+    const classTotals = new Map<string, number>();
+    let chunkTotal = 0;
+
+    for (const item of chunk) {
+      const chargeId = generateMonthlyChargeId(item.studentId, input.month);
+      batch.set(doc(db, 'charges', chargeId), {
+        studentId: item.studentId,
+        classId: item.classId,
+        type: 'monthly',
+        month: input.month,
+        amount: item.amount,
+        note: '',
+        voided: false,
+        voidReason: '',
+        createdBy: input.byUid,
+        createdAt: serverTimestamp(),
+        schemaVersion: SCHEMA_VERSION,
+      });
+
+      batch.update(doc(db, 'students', item.studentId), {
+        balance: increment(item.amount),
+      });
+
+      classTotals.set(item.classId, (classTotals.get(item.classId) ?? 0) + item.amount);
+      chunkTotal += item.amount;
+    }
+
+    // One class update per batch with sum of that class's amounts in the batch
+    for (const [classId, sumAmount] of classTotals.entries()) {
+      batch.update(doc(db, 'classes', classId), {
+        totalDues: increment(sumAmount),
+      });
+    }
+
+    const formattedChunkTotal = new Intl.NumberFormat('en-IN').format(chunkTotal);
+    addAuditLogToBatch(batch, {
+      action: 'create',
+      entity: 'charge',
+      entityId: totalChunks > 1 ? `${input.month}_group_${i + 1}` : input.month,
+      summary: `Monthly fees ${input.month}: ${chunk.length} students, ₹${formattedChunkTotal}`,
+      by: input.byUid,
+    });
+
+    try {
+      await batch.commit();
+      succeededChunks += 1;
+      createdCount += chunk.length;
+      createdAmount += chunkTotal;
+    } catch (err) {
+      logFirestoreError(`generateMonthlyFeesInChunks(${i + 1}/${totalChunks})`, err);
+      return {
+        totalChunks,
+        succeededChunks,
+        failedChunkIndex: i + 1,
+        createdCount,
+        createdAmount,
+        error: err,
+      };
+    }
+  }
+
+  return {
+    totalChunks,
+    succeededChunks,
+    failedChunkIndex: null,
+    createdCount,
+    createdAmount,
+  };
 }
 
 export async function isRollTakenInClass(

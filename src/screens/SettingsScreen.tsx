@@ -1,21 +1,27 @@
 import React, { useEffect, useState } from 'react';
 import {
   Building2,
+  ChevronDown,
+  ChevronRight,
   Eye,
   EyeOff,
   Globe,
   GraduationCap,
   LogOut,
+  MessageSquareText,
   Pencil,
   Plus,
   RefreshCw,
   RotateCcw,
+  ShieldAlert,
   Trash2,
   UserPlus,
   Users,
   X,
 } from 'lucide-react';
+import { ClearOfflineDataPage } from '../components/ClearOfflineDataPage';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { MessageTemplatesCard } from '../components/MessageTemplatesCard';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 import { RecalculateBalancesCard } from '../components/RecalculateBalancesCard';
 import { SyncBadge } from '../components/SyncBadge';
@@ -31,9 +37,15 @@ import {
 } from '../data/ops';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { formatRupees, getFriendlyErrorMessage, translations } from '../i18n/translations';
-import { AppConfigDoc, ClassDoc, Language, UserDoc } from '../types';
+import { AppConfigDoc, ClassDoc, Language, PaymentDoc, StudentDoc, UserDoc } from '../types';
 
-type SettingsSection = 'institute' | 'classes' | 'users' | 'language';
+type SettingsSection =
+  | 'institute'
+  | 'classes'
+  | 'users'
+  | 'templates'
+  | 'language'
+  | 'advanced';
 
 interface SettingsScreenProps {
   lang: Language;
@@ -41,6 +53,8 @@ interface SettingsScreenProps {
   currentUser: UserDoc;
   appConfig: AppConfigDoc | null;
   classes: ClassDoc[];
+  students: StudentDoc[];
+  payments: PaymentDoc[];
   users: UserDoc[];
   pendingCount: number;
   lastSyncedAt: string | null;
@@ -55,6 +69,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   currentUser,
   appConfig,
   classes,
+  students,
+  payments,
   users,
   pendingCount,
   lastSyncedAt,
@@ -81,8 +97,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const [syncingNow, setSyncingNow] = useState(false);
   const [checkingVersion, setCheckingVersion] = useState(false);
   const [versionNotice, setVersionNotice] = useState<string | null>(null);
-  const [confirmClearData, setConfirmClearData] = useState(false);
-  const [clearingData, setClearingData] = useState(false);
+  const [advancedExpanded, setAdvancedExpanded] = useState(false);
+  const [clearPageOpen, setClearPageOpen] = useState(false);
 
   useEffect(() => {
     if (appConfig) {
@@ -186,19 +202,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       setError(getFriendlyErrorMessage(err, lang));
     } finally {
       setCheckingVersion(false);
-    }
-  };
-
-  const handleClearDataConfirm = async () => {
-    setClearingData(true);
-    setError(null);
-    try {
-      await onClearData();
-    } catch (err) {
-      setError(getFriendlyErrorMessage(err, lang));
-    } finally {
-      setClearingData(false);
-      setConfirmClearData(false);
     }
   };
 
@@ -420,9 +423,19 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           icon: <Users className="h-5 w-5 shrink-0" />,
         },
         {
+          key: 'templates',
+          label: t.messageTemplatesTitle,
+          icon: <MessageSquareText className="h-5 w-5 shrink-0" />,
+        },
+        {
           key: 'language',
           label: t.languageTitle,
           icon: <Globe className="h-5 w-5 shrink-0" />,
+        },
+        {
+          key: 'advanced',
+          label: t.advancedSectionTitle,
+          icon: <ShieldAlert className="h-5 w-5 shrink-0" />,
         },
       ]
     : [
@@ -438,7 +451,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       {error && (
         <div
           role="alert"
-          className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-base font-medium text-red-700"
+          className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[17px] md:text-base font-medium text-red-700"
         >
           {error}
         </div>
@@ -453,7 +466,12 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 <button
                   key={sec.key}
                   type="button"
-                  onClick={() => setDesktopSection(sec.key)}
+                  onClick={() => {
+                    setDesktopSection(sec.key);
+                    if (sec.key !== 'advanced') {
+                      setAdvancedExpanded(false);
+                    }
+                  }}
                   className={`flex w-full min-h-[44px] items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-base transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] ${
                     active
                       ? 'bg-emerald-50 font-bold text-[#008c69]'
@@ -471,20 +489,22 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         <div className="flex-1 min-w-0 space-y-5">
           {/* Language, Sync Info & App */}
           <section
-            className={`rounded-2xl bg-white p-5 shadow-sm border border-slate-100 space-y-4 ${
+            className={`rounded-2xl bg-white p-4 md:p-5 shadow-sm border border-slate-100 space-y-4 ${
               desktopSection === 'language' ? 'block' : 'block lg:hidden'
             }`}
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-lg font-bold text-slate-900">{t.languageTitle}</h2>
-                <p className="text-sm text-slate-500">{currentUser.name}</p>
+                <h2 className="text-[18px] md:text-lg font-bold text-slate-900">
+                  {t.languageTitle}
+                </h2>
+                <p className="text-[15px] md:text-sm text-slate-500">{currentUser.name}</p>
               </div>
-              <div className="flex rounded-xl bg-slate-100 p-1">
+              <div className="flex w-full md:w-auto rounded-xl bg-slate-100 p-1">
                 <button
                   type="button"
                   onClick={() => onChangeLang('bn')}
-                  className={`min-h-[44px] rounded-lg px-4 py-2 text-base font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] ${
+                  className={`flex-1 md:flex-none min-h-[52px] md:min-h-[44px] rounded-lg px-4 py-2 text-[17px] md:text-base font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] ${
                     lang === 'bn'
                       ? 'bg-[#00C896] text-white shadow-sm'
                       : 'text-slate-700 hover:text-slate-900'
@@ -495,7 +515,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 <button
                   type="button"
                   onClick={() => onChangeLang('en')}
-                  className={`min-h-[44px] rounded-lg px-4 py-2 text-base font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] ${
+                  className={`flex-1 md:flex-none min-h-[52px] md:min-h-[44px] rounded-lg px-4 py-2 text-[17px] md:text-base font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] ${
                     lang === 'en'
                       ? 'bg-[#00C896] text-white shadow-sm'
                       : 'text-slate-700 hover:text-slate-900'
@@ -507,21 +527,23 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             </div>
 
             <div className="border-t border-slate-100 pt-4 space-y-3">
-              <p className="text-base text-slate-700">
+              <p className="text-[17px] md:text-base text-slate-700">
                 <span className="font-semibold">{t.lastSyncedLabel}:</span>{' '}
                 <span className="tabular-nums text-slate-600">{formattedLastSynced}</span>
               </p>
 
               {versionNotice && (
-                <p className="text-base font-semibold text-emerald-700">{versionNotice}</p>
+                <p className="text-[17px] md:text-base font-semibold text-emerald-700">
+                  {versionNotice}
+                </p>
               )}
 
-              <div className="flex flex-wrap gap-2.5">
+              <div className="flex flex-col gap-2.5 md:flex-row md:flex-wrap">
                 <button
                   type="button"
                   disabled={!isOnline || syncingNow}
                   onClick={() => void handleSyncNow()}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-base font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+                  className="inline-flex w-full md:w-auto min-h-[52px] md:min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-[17px] md:text-base font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
                 >
                   <RefreshCw className={`h-4 w-4 ${syncingNow ? 'animate-spin' : ''}`} />
                   <span>{!isOnline ? t.needsInternetLabel : t.syncNowButton}</span>
@@ -531,18 +553,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   type="button"
                   disabled={!isOnline || checkingVersion}
                   onClick={() => void handleRefreshVersion()}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-base font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+                  className="inline-flex w-full md:w-auto min-h-[52px] md:min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-[17px] md:text-base font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
                 >
                   <span>{!isOnline ? t.needsInternetLabel : t.checkVersionButton}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setConfirmClearData(true)}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-base font-semibold text-red-700 hover:bg-red-100"
-                >
-                  <Trash2 className="h-4 w-4" />
-                  <span>{t.clearDataButton}</span>
                 </button>
               </div>
             </div>
@@ -553,14 +566,19 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           {/* Institute Profile (Admin only) */}
           {isAdmin && (
             <section
-              className={`rounded-2xl bg-white p-5 shadow-sm border border-slate-100 ${
+              className={`rounded-2xl bg-white p-4 md:p-5 shadow-sm border border-slate-100 ${
                 desktopSection === 'institute' ? 'block' : 'block lg:hidden'
               }`}
             >
-              <h2 className="text-lg font-bold text-slate-900">{t.instituteProfileTitle}</h2>
+              <h2 className="text-[18px] md:text-lg font-bold text-slate-900">
+                {t.instituteProfileTitle}
+              </h2>
               <form onSubmit={handleSaveInstitute} className="mt-4 space-y-3.5">
                 <div>
-                  <label htmlFor="inst-name" className="block text-base font-semibold text-slate-800">
+                  <label
+                    htmlFor="inst-name"
+                    className="block text-[17px] md:text-base font-semibold text-slate-800"
+                  >
                     {t.instituteNameLabel} *
                   </label>
                   <input
@@ -571,12 +589,15 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                       setInstName(e.target.value);
                       setInstSaved(false);
                     }}
-                    className="mt-1.5 w-full min-h-[48px] rounded-xl border border-slate-200 px-3.5 py-2.5 text-base text-slate-900 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
+                    className="mt-1.5 w-full min-h-[52px] md:min-h-[48px] rounded-xl border border-slate-200 px-3.5 py-2.5 text-[17px] md:text-base text-slate-900 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
                   />
                 </div>
 
                 <div>
-                  <label htmlFor="inst-addr" className="block text-base font-semibold text-slate-800">
+                  <label
+                    htmlFor="inst-addr"
+                    className="block text-[17px] md:text-base font-semibold text-slate-800"
+                  >
                     {t.instituteAddressLabel}
                   </label>
                   <input
@@ -587,12 +608,15 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                       setInstAddress(e.target.value);
                       setInstSaved(false);
                     }}
-                    className="mt-1.5 w-full min-h-[48px] rounded-xl border border-slate-200 px-3.5 py-2.5 text-base text-slate-900 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
+                    className="mt-1.5 w-full min-h-[52px] md:min-h-[48px] rounded-xl border border-slate-200 px-3.5 py-2.5 text-[17px] md:text-base text-slate-900 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
                   />
                 </div>
 
                 <div>
-                  <label htmlFor="inst-phone" className="block text-base font-semibold text-slate-800">
+                  <label
+                    htmlFor="inst-phone"
+                    className="block text-[17px] md:text-base font-semibold text-slate-800"
+                  >
                     {t.institutePhoneLabel}
                   </label>
                   <input
@@ -603,18 +627,20 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                       setInstPhone(e.target.value);
                       setInstSaved(false);
                     }}
-                    className="mt-1.5 w-full min-h-[48px] rounded-xl border border-slate-200 px-3.5 py-2.5 text-base text-slate-900 tabular-nums focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
+                    className="mt-1.5 w-full min-h-[52px] md:min-h-[48px] rounded-xl border border-slate-200 px-3.5 py-2.5 text-[17px] md:text-base text-slate-900 tabular-nums focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
                   />
                 </div>
 
                 {instSaved && (
-                  <p className="text-base font-semibold text-emerald-700">{t.savedToast}</p>
+                  <p className="text-[17px] md:text-base font-semibold text-emerald-700">
+                    {t.savedToast}
+                  </p>
                 )}
 
                 <button
                   type="submit"
                   disabled={savingInst}
-                  className="w-full min-h-[48px] rounded-xl bg-[#00C896] px-4 py-3 text-base font-bold text-white hover:bg-[#00b386] active:scale-[0.99] transition disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2"
+                  className="w-full min-h-[52px] md:min-h-[48px] rounded-xl bg-[#00C896] px-4 py-3 text-[17px] md:text-base font-bold text-white hover:bg-[#00b386] active:scale-[0.99] transition disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2"
                 >
                   {savingInst ? t.savingButton : t.saveButton}
                 </button>
@@ -629,13 +655,15 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 desktopSection === 'classes' ? 'block' : 'block lg:hidden'
               }`}
             >
-              <section className="rounded-2xl bg-white p-5 shadow-sm border border-slate-100">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h2 className="text-lg font-bold text-slate-900">{t.classesManagementTitle}</h2>
+              <section className="rounded-2xl bg-white p-4 md:p-5 shadow-sm border border-slate-100">
+                <div className="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-center md:justify-between">
+                  <h2 className="text-[18px] md:text-lg font-bold text-slate-900">
+                    {t.classesManagementTitle}
+                  </h2>
                   <button
                     type="button"
                     onClick={openAddClass}
-                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#00C896] px-3.5 py-2 text-base font-semibold text-white hover:bg-[#00b386] active:scale-[0.98] transition shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2"
+                    className="inline-flex w-full md:w-auto min-h-[52px] md:min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#00C896] px-3.5 py-2 text-[17px] md:text-base font-semibold text-white hover:bg-[#00b386] active:scale-[0.98] transition shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2"
                   >
                     <Plus className="h-5 w-5" />
                     <span>{t.addClassButton}</span>
@@ -643,17 +671,19 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 </div>
 
                 {activeClasses.length === 0 && inactiveClasses.length === 0 ? (
-                  <p className="mt-4 text-base text-slate-500">{t.noClassesTitle}</p>
+                  <p className="mt-4 text-[17px] md:text-base text-slate-500">{t.noClassesTitle}</p>
                 ) : (
                   <div className="mt-4 divide-y divide-slate-100">
                     {activeClasses.map((cls) => (
                       <div key={cls.id} className="flex items-center justify-between gap-3 py-3">
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5 min-w-0">
-                            <p className="truncate text-base font-bold text-slate-900">{cls.name}</p>
+                            <p className="truncate text-[17px] md:text-base font-bold text-slate-900">
+                              {cls.name}
+                            </p>
                             <SyncBadge hasPendingWrites={cls.hasPendingWrites} lang={lang} />
                           </div>
-                          <p className="text-sm text-slate-600 tabular-nums">
+                          <p className="text-[15px] md:text-sm text-slate-600 tabular-nums">
                             {formatRupees(cls.defaultMonthlyFee)} · {cls.studentCount}{' '}
                             {t.studentsCountLabel}
                           </p>
@@ -663,7 +693,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                             type="button"
                             onClick={() => openEditClass(cls)}
                             aria-label={t.editButton}
-                            className="flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+                            className="flex h-12 w-12 md:h-11 md:w-11 items-center justify-center rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
                           >
                             <Pencil className="h-5 w-5" />
                           </button>
@@ -671,7 +701,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                             type="button"
                             onClick={() => setConfirmDeactivateClass(cls)}
                             aria-label={t.deactivateButton}
-                            className="flex h-11 w-11 items-center justify-center rounded-xl border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+                            className="flex h-12 w-12 md:h-11 md:w-11 items-center justify-center rounded-xl border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
                           >
                             <Trash2 className="h-5 w-5" />
                           </button>
@@ -686,19 +716,19 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                       >
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5 min-w-0">
-                            <p className="truncate text-base font-bold text-slate-700">
+                            <p className="truncate text-[17px] md:text-base font-bold text-slate-700">
                               {cls.name} ({t.inactiveLabel})
                             </p>
                             <SyncBadge hasPendingWrites={cls.hasPendingWrites} lang={lang} />
                           </div>
-                          <p className="text-sm text-slate-500 tabular-nums">
+                          <p className="text-[15px] md:text-sm text-slate-500 tabular-nums">
                             {formatRupees(cls.defaultMonthlyFee)}
                           </p>
                         </div>
                         <button
                           type="button"
                           onClick={() => void handleReactivateClass(cls)}
-                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+                          className="inline-flex min-h-[52px] md:min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-2 text-[17px] md:text-sm font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
                         >
                           <RotateCcw className="h-4 w-4" />
                           <span>{t.reactivateButton}</span>
@@ -716,17 +746,19 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           {/* Users Management (Admin only) */}
           {isAdmin && (
             <section
-              className={`rounded-2xl bg-white p-5 shadow-sm border border-slate-100 ${
+              className={`rounded-2xl bg-white p-4 md:p-5 shadow-sm border border-slate-100 ${
                 desktopSection === 'users' ? 'block' : 'block lg:hidden'
               }`}
             >
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="text-lg font-bold text-slate-900">{t.usersManagementTitle}</h2>
+              <div className="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-center md:justify-between">
+                <h2 className="text-[18px] md:text-lg font-bold text-slate-900">
+                  {t.usersManagementTitle}
+                </h2>
                 <button
                   type="button"
                   disabled={!isOnline}
                   onClick={openCreateTeacher}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#00C896] px-3.5 py-2 text-base font-semibold text-white hover:bg-[#00b386] active:scale-[0.98] transition shrink-0 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2"
+                  className="inline-flex w-full md:w-auto min-h-[52px] md:min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#00C896] px-3.5 py-2 text-[17px] md:text-base font-semibold text-white hover:bg-[#00b386] active:scale-[0.98] transition shrink-0 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2"
                 >
                   <UserPlus className="h-5 w-5" />
                   <span>{!isOnline ? t.needsInternetLabel : t.createTeacherButton}</span>
@@ -744,18 +776,18 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     <div key={u.id} className="flex items-start justify-between gap-3 py-3">
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 min-w-0">
-                          <p className="truncate text-base font-bold text-slate-900">
+                          <p className="truncate text-[17px] md:text-base font-bold text-slate-900">
                             {u.name}
                             {!u.active ? ` (${t.userStatusInactive})` : ''}
                           </p>
                           <SyncBadge hasPendingWrites={u.hasPendingWrites} lang={lang} />
                         </div>
-                        <p className="text-sm text-slate-600">
+                        <p className="text-[15px] md:text-sm text-slate-600">
                           {roleLabel(u.role)}
                           {u.email ? ` · ${u.email}` : ''}
                         </p>
                         {u.role === 'teacher' && (
-                          <p className="mt-0.5 text-sm text-slate-500">
+                          <p className="mt-0.5 text-[15px] md:text-sm text-slate-500">
                             {assignedNames || t.noAssignedClasses}
                           </p>
                         )}
@@ -768,7 +800,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                               type="button"
                               onClick={() => openEditUser(u)}
                               aria-label={t.editButton}
-                              className="flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+                              className="flex h-12 w-12 md:h-11 md:w-11 items-center justify-center rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
                             >
                               <Pencil className="h-5 w-5" />
                             </button>
@@ -776,7 +808,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                           <button
                             type="button"
                             onClick={() => setConfirmToggleUser(u)}
-                            className={`min-h-[44px] rounded-xl px-3 py-2 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 ${
+                            className={`min-h-[52px] md:min-h-[44px] rounded-xl px-3 py-2 text-[17px] md:text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 ${
                               u.active
                                 ? 'border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 focus-visible:ring-red-500'
                                 : 'border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 focus-visible:ring-[#00C896]'
@@ -793,22 +825,76 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             </section>
           )}
 
+          {/* Message Templates (Admin only) */}
+          {isAdmin && (
+            <MessageTemplatesCard
+              lang={lang}
+              role={currentUser.role}
+              uid={currentUser.id}
+              appConfig={appConfig}
+              payments={payments}
+              students={students}
+              classes={classes}
+              users={users}
+              visibilityClassName={desktopSection === 'templates' ? 'block' : 'block lg:hidden'}
+            />
+          )}
+
           {/* Logout (shown on mobile & tablet; desktop sidebar has its own Logout at bottom) */}
           <button
             type="button"
             onClick={() => setConfirmLogout(true)}
-            className="flex w-full min-h-[52px] items-center justify-center gap-2 rounded-2xl border border-red-200 bg-white px-4 py-3 text-base font-bold text-red-600 shadow-sm hover:bg-red-50 active:scale-[0.99] transition lg:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+            className="flex w-full min-h-[52px] items-center justify-center gap-2 rounded-2xl border border-red-200 bg-white px-4 py-3 text-[17px] md:text-base font-bold text-red-600 shadow-sm hover:bg-red-50 active:scale-[0.99] transition lg:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
           >
             <LogOut className="h-5 w-5" />
             <span>{t.logout}</span>
           </button>
+
+          {/* Advanced (Admin only, collapsed by default, below Logout after >=64px gap on mobile/tablet) */}
+          {isAdmin && (
+            <div
+              className={`pt-16 lg:pt-0 ${
+                desktopSection === 'advanced' ? 'block' : 'block lg:hidden'
+              }`}
+            >
+              <section className="rounded-2xl bg-white px-4 py-2 md:px-5 md:py-2.5 shadow-sm border border-slate-100">
+                <button
+                  type="button"
+                  aria-expanded={advancedExpanded}
+                  onClick={() => setAdvancedExpanded((prev) => !prev)}
+                  className="flex w-full min-h-[48px] items-center justify-between gap-3 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] rounded-lg"
+                >
+                  <span className="text-[18px] md:text-lg font-bold text-slate-900">
+                    {t.advancedSectionTitle}
+                  </span>
+                  {advancedExpanded ? (
+                    <ChevronDown className="h-5 w-5 shrink-0 text-slate-500" />
+                  ) : (
+                    <ChevronRight className="h-5 w-5 shrink-0 text-slate-500" />
+                  )}
+                </button>
+
+                {advancedExpanded && (
+                  <div className="border-t border-slate-100 pt-2 pb-1">
+                    <button
+                      type="button"
+                      onClick={() => setClearPageOpen(true)}
+                      className="inline-flex w-auto min-h-[48px] items-center bg-transparent px-1 py-2 text-[15px] md:text-sm font-medium text-slate-500 underline underline-offset-4 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] rounded"
+                    >
+                      {t.clearDataLinkLabel}
+                    </button>
+                  </div>
+                )}
+              </section>
+            </div>
+          )}
         </div>
       </div>
 
       {/* Add/Edit Class Modal */}
       {classModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          className="fixed inset-0 z-50 flex flex-col bg-white overflow-y-auto md:items-center md:justify-center md:bg-slate-900/50 md:p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget && !savingClass) setClassModalOpen(false);
           }}
@@ -816,10 +902,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           <div
             role="dialog"
             aria-modal="true"
-            className="w-full max-w-[560px] rounded-2xl bg-white p-6 shadow-xl"
+            className="w-full min-h-full px-4 py-4 md:min-h-0 md:max-w-[560px] md:rounded-2xl md:bg-white md:p-6 md:shadow-xl"
           >
             <div className="flex items-center justify-between gap-3">
-              <h3 className="text-xl font-bold text-slate-900">
+              <h3 className="text-[22px] md:text-xl font-bold text-slate-900">
                 {editingClass ? t.editClassTitle : t.addClassTitle}
               </h3>
               <button
@@ -827,14 +913,17 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 disabled={savingClass}
                 onClick={() => setClassModalOpen(false)}
                 aria-label={t.closeButton}
-                className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+                className="flex h-12 w-12 md:h-11 md:w-11 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
             <form onSubmit={handleSaveClass} className="mt-4 space-y-4">
               <div>
-                <label htmlFor="cls-name" className="block text-base font-semibold text-slate-800">
+                <label
+                  htmlFor="cls-name"
+                  className="block text-[17px] md:text-base font-semibold text-slate-800"
+                >
                   {t.classNameLabel} *
                 </label>
                 <input
@@ -843,12 +932,15 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   required
                   value={classNameInput}
                   onChange={(e) => setClassNameInput(e.target.value)}
-                  className="mt-1.5 w-full min-h-[48px] rounded-xl border border-slate-200 px-3.5 py-2.5 text-base text-slate-900 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
+                  className="mt-1.5 w-full min-h-[52px] md:min-h-[48px] rounded-xl border border-slate-200 px-3.5 py-2.5 text-[17px] md:text-base text-slate-900 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
                 />
               </div>
 
               <div>
-                <label htmlFor="cls-fee" className="block text-base font-semibold text-slate-800">
+                <label
+                  htmlFor="cls-fee"
+                  className="block text-[17px] md:text-base font-semibold text-slate-800"
+                >
                   {t.defaultMonthlyFeeLabel} *
                 </label>
                 <input
@@ -860,23 +952,23 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   required
                   value={classFeeInput}
                   onChange={(e) => setClassFeeInput(e.target.value)}
-                  className="mt-1.5 w-full min-h-[48px] rounded-xl border border-slate-200 px-3.5 py-2.5 text-base text-slate-900 tabular-nums focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
+                  className="mt-1.5 w-full min-h-[52px] md:min-h-[48px] rounded-xl border border-slate-200 px-3.5 py-2.5 text-[17px] md:text-base text-slate-900 tabular-nums focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
                 />
               </div>
 
-              <div className="flex gap-3 pt-2">
+              <div className="flex flex-col-reverse gap-3 pt-2 md:flex-row">
                 <button
                   type="button"
                   disabled={savingClass}
                   onClick={() => setClassModalOpen(false)}
-                  className="flex-1 min-h-[48px] rounded-xl border border-slate-200 bg-white px-4 py-3 text-base font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+                  className="w-full md:flex-1 min-h-[52px] md:min-h-[48px] rounded-xl border border-slate-200 bg-white px-4 py-3 text-[17px] md:text-base font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
                 >
                   {t.cancelButton}
                 </button>
                 <button
                   type="submit"
                   disabled={savingClass}
-                  className="flex-1 min-h-[48px] rounded-xl bg-[#00C896] px-4 py-3 text-base font-bold text-white hover:bg-[#00b386] active:scale-[0.99] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2"
+                  className="w-full md:flex-1 min-h-[52px] md:min-h-[48px] rounded-xl bg-[#00C896] px-4 py-3 text-[17px] md:text-base font-bold text-white hover:bg-[#00b386] active:scale-[0.99] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2"
                 >
                   {savingClass ? t.savingButton : t.saveButton}
                 </button>
@@ -889,7 +981,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       {/* Create Teacher Modal (Online only) */}
       {createTeacherOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 overflow-y-auto"
+          className="fixed inset-0 z-50 flex flex-col bg-white overflow-y-auto md:items-center md:justify-center md:bg-slate-900/50 md:p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget && !savingUser) setCreateTeacherOpen(false);
           }}
@@ -897,23 +989,28 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           <div
             role="dialog"
             aria-modal="true"
-            className="w-full max-w-[560px] rounded-2xl bg-white p-6 shadow-xl my-auto"
+            className="w-full min-h-full px-4 py-4 md:min-h-0 md:max-w-[560px] md:rounded-2xl md:bg-white md:p-6 md:shadow-xl md:my-auto"
           >
             <div className="flex items-center justify-between gap-3">
-              <h3 className="text-xl font-bold text-slate-900">{t.createTeacherButton}</h3>
+              <h3 className="text-[22px] md:text-xl font-bold text-slate-900">
+                {t.createTeacherButton}
+              </h3>
               <button
                 type="button"
                 disabled={savingUser}
                 onClick={() => setCreateTeacherOpen(false)}
                 aria-label={t.closeButton}
-                className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+                className="flex h-12 w-12 md:h-11 md:w-11 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
             <form onSubmit={handleCreateTeacher} className="mt-4 space-y-4">
               <div>
-                <label htmlFor="tc-name" className="block text-base font-semibold text-slate-800">
+                <label
+                  htmlFor="tc-name"
+                  className="block text-[17px] md:text-base font-semibold text-slate-800"
+                >
                   {t.teacherNameLabel} *
                 </label>
                 <input
@@ -922,12 +1019,15 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   required
                   value={teacherName}
                   onChange={(e) => setTeacherName(e.target.value)}
-                  className="mt-1.5 w-full min-h-[48px] rounded-xl border border-slate-200 px-3.5 py-2.5 text-base text-slate-900 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
+                  className="mt-1.5 w-full min-h-[52px] md:min-h-[48px] rounded-xl border border-slate-200 px-3.5 py-2.5 text-[17px] md:text-base text-slate-900 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
                 />
               </div>
 
               <div>
-                <label htmlFor="tc-email" className="block text-base font-semibold text-slate-800">
+                <label
+                  htmlFor="tc-email"
+                  className="block text-[17px] md:text-base font-semibold text-slate-800"
+                >
                   {t.emailLabel} *
                 </label>
                 <input
@@ -936,12 +1036,15 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   required
                   value={teacherEmail}
                   onChange={(e) => setTeacherEmail(e.target.value)}
-                  className="mt-1.5 w-full min-h-[48px] rounded-xl border border-slate-200 px-3.5 py-2.5 text-base text-slate-900 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
+                  className="mt-1.5 w-full min-h-[52px] md:min-h-[48px] rounded-xl border border-slate-200 px-3.5 py-2.5 text-[17px] md:text-base text-slate-900 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
                 />
               </div>
 
               <div>
-                <label htmlFor="tc-pass" className="block text-base font-semibold text-slate-800">
+                <label
+                  htmlFor="tc-pass"
+                  className="block text-[17px] md:text-base font-semibold text-slate-800"
+                >
                   {t.passwordLabel} *
                 </label>
                 <div className="relative mt-1.5">
@@ -951,13 +1054,13 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     required
                     value={teacherPassword}
                     onChange={(e) => setTeacherPassword(e.target.value)}
-                    className="w-full min-h-[48px] rounded-xl border border-slate-200 pl-3.5 pr-12 py-2.5 text-base text-slate-900 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
+                    className="w-full min-h-[52px] md:min-h-[48px] rounded-xl border border-slate-200 pl-3.5 pr-14 md:pr-12 py-2.5 text-[17px] md:text-base text-slate-900 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
                   />
                   <button
                     type="button"
                     onClick={() => setShowTeacherPassword((prev) => !prev)}
                     aria-label={showTeacherPassword ? t.hidePassword : t.showPassword}
-                    className="absolute right-1.5 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+                    className="absolute right-1.5 top-1/2 flex h-12 w-12 md:h-11 md:w-11 -translate-y-1/2 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
                   >
                     {showTeacherPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
                   </button>
@@ -965,15 +1068,17 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               </div>
 
               <div>
-                <p className="text-base font-semibold text-slate-800">{t.assignClassesLabel}</p>
+                <p className="text-[17px] md:text-base font-semibold text-slate-800">
+                  {t.assignClassesLabel}
+                </p>
                 <div className="mt-2 max-h-40 overflow-y-auto space-y-2 rounded-xl border border-slate-200 p-3">
                   {activeClasses.length === 0 ? (
-                    <p className="text-sm text-slate-500">{t.noClassesTitle}</p>
+                    <p className="text-[15px] md:text-sm text-slate-500">{t.noClassesTitle}</p>
                   ) : (
                     activeClasses.map((cls) => (
                       <label
                         key={cls.id}
-                        className="flex min-h-[44px] items-center gap-3 cursor-pointer text-base text-slate-800"
+                        className="flex min-h-[44px] items-center gap-3 cursor-pointer text-[17px] md:text-base text-slate-800"
                       >
                         <input
                           type="checkbox"
@@ -988,19 +1093,19 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 </div>
               </div>
 
-              <div className="flex gap-3 pt-2">
+              <div className="flex flex-col-reverse gap-3 pt-2 md:flex-row">
                 <button
                   type="button"
                   disabled={savingUser}
                   onClick={() => setCreateTeacherOpen(false)}
-                  className="flex-1 min-h-[48px] rounded-xl border border-slate-200 bg-white px-4 py-3 text-base font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+                  className="w-full md:flex-1 min-h-[52px] md:min-h-[48px] rounded-xl border border-slate-200 bg-white px-4 py-3 text-[17px] md:text-base font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
                 >
                   {t.cancelButton}
                 </button>
                 <button
                   type="submit"
                   disabled={savingUser || !isOnline}
-                  className="flex-1 min-h-[48px] rounded-xl bg-[#00C896] px-4 py-3 text-base font-bold text-white hover:bg-[#00b386] active:scale-[0.99] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2"
+                  className="w-full md:flex-1 min-h-[52px] md:min-h-[48px] rounded-xl bg-[#00C896] px-4 py-3 text-[17px] md:text-base font-bold text-white hover:bg-[#00b386] active:scale-[0.99] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2"
                 >
                   {!isOnline ? t.needsInternetLabel : savingUser ? t.savingButton : t.saveButton}
                 </button>
@@ -1013,7 +1118,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       {/* Edit Teacher Classes Modal */}
       {editingUser && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          className="fixed inset-0 z-50 flex flex-col bg-white overflow-y-auto md:items-center md:justify-center md:bg-slate-900/50 md:p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget && !savingUser) setEditingUser(null);
           }}
@@ -1021,23 +1126,28 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           <div
             role="dialog"
             aria-modal="true"
-            className="w-full max-w-[560px] rounded-2xl bg-white p-6 shadow-xl"
+            className="w-full min-h-full px-4 py-4 md:min-h-0 md:max-w-[560px] md:rounded-2xl md:bg-white md:p-6 md:shadow-xl"
           >
             <div className="flex items-center justify-between gap-3">
-              <h3 className="text-xl font-bold text-slate-900">{t.editUserTitle}</h3>
+              <h3 className="text-[22px] md:text-xl font-bold text-slate-900">
+                {t.editUserTitle}
+              </h3>
               <button
                 type="button"
                 disabled={savingUser}
                 onClick={() => setEditingUser(null)}
                 aria-label={t.closeButton}
-                className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+                className="flex h-12 w-12 md:h-11 md:w-11 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
             <form onSubmit={handleSaveUserEdit} className="mt-4 space-y-4">
               <div>
-                <label htmlFor="eu-name" className="block text-base font-semibold text-slate-800">
+                <label
+                  htmlFor="eu-name"
+                  className="block text-[17px] md:text-base font-semibold text-slate-800"
+                >
                   {t.teacherNameLabel} *
                 </label>
                 <input
@@ -1046,17 +1156,19 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   required
                   value={editUserName}
                   onChange={(e) => setEditUserName(e.target.value)}
-                  className="mt-1.5 w-full min-h-[48px] rounded-xl border border-slate-200 px-3.5 py-2.5 text-base text-slate-900 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
+                  className="mt-1.5 w-full min-h-[52px] md:min-h-[48px] rounded-xl border border-slate-200 px-3.5 py-2.5 text-[17px] md:text-base text-slate-900 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
                 />
               </div>
 
               <div>
-                <p className="text-base font-semibold text-slate-800">{t.assignClassesLabel}</p>
+                <p className="text-[17px] md:text-base font-semibold text-slate-800">
+                  {t.assignClassesLabel}
+                </p>
                 <div className="mt-2 max-h-44 overflow-y-auto space-y-2 rounded-xl border border-slate-200 p-3">
                   {activeClasses.map((cls) => (
                     <label
                       key={cls.id}
-                      className="flex min-h-[44px] items-center gap-3 cursor-pointer text-base text-slate-800"
+                      className="flex min-h-[44px] items-center gap-3 cursor-pointer text-[17px] md:text-base text-slate-800"
                     >
                       <input
                         type="checkbox"
@@ -1072,19 +1184,19 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 </div>
               </div>
 
-              <div className="flex gap-3 pt-2">
+              <div className="flex flex-col-reverse gap-3 pt-2 md:flex-row">
                 <button
                   type="button"
                   disabled={savingUser}
                   onClick={() => setEditingUser(null)}
-                  className="flex-1 min-h-[48px] rounded-xl border border-slate-200 bg-white px-4 py-3 text-base font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+                  className="w-full md:flex-1 min-h-[52px] md:min-h-[48px] rounded-xl border border-slate-200 bg-white px-4 py-3 text-[17px] md:text-base font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
                 >
                   {t.cancelButton}
                 </button>
                 <button
                   type="submit"
                   disabled={savingUser}
-                  className="flex-1 min-h-[48px] rounded-xl bg-[#00C896] px-4 py-3 text-base font-bold text-white hover:bg-[#00b386] active:scale-[0.99] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2"
+                  className="w-full md:flex-1 min-h-[52px] md:min-h-[48px] rounded-xl bg-[#00C896] px-4 py-3 text-[17px] md:text-base font-bold text-white hover:bg-[#00b386] active:scale-[0.99] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2"
                 >
                   {savingUser ? t.savingButton : t.saveButton}
                 </button>
@@ -1133,17 +1245,19 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         onCancel={() => setConfirmLogout(false)}
       />
 
-      <ConfirmDialog
-        open={confirmClearData}
-        title={t.clearDataConfirmTitle}
-        description={`${unsyncedWarning}${t.clearDataConfirmDesc}`}
-        confirmLabel={t.clearDataButton}
-        cancelLabel={t.cancelButton}
-        destructive
-        loading={clearingData}
-        onConfirm={() => void handleClearDataConfirm()}
-        onCancel={() => setConfirmClearData(false)}
-      />
+      {isAdmin && (
+        <ClearOfflineDataPage
+          open={clearPageOpen}
+          lang={lang}
+          pendingCount={pendingCount}
+          isOnline={isOnline}
+          onCancel={() => {
+            setClearPageOpen(false);
+            setAdvancedExpanded(false);
+          }}
+          onSuccessClear={onClearData}
+        />
+      )}
     </div>
   );
 };

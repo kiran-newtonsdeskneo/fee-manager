@@ -27,6 +27,11 @@
   margin: 8mm;
 }
 
+@page a4page {
+  size: A4;
+  margin: 10mm;
+}
+
 @media print {
   body {
     margin: 0 !important;
@@ -54,5 +59,20 @@
     max-height: none !important;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
+  }
+
+  .print-area.print-a4 {
+    page: a4page;
+    max-width: 210mm !important;
+  }
+
+  .print-page-break {
+    break-after: page;
+    page-break-after: always;
+  }
+
+  .print-page-break:last-child {
+    break-after: auto;
+    page-break-after: auto;
   }
 }

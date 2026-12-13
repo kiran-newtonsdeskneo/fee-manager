@@ -87,6 +87,10 @@ export interface AppConfigDoc {
   phone: string;
   minVersion: number;
   lockedUntilMonth: string; // YYYY-MM
+  whatsappReceiptTemplateEn?: string;
+  whatsappReceiptTemplateBn?: string;
+  dueReminderTemplateEn?: string;
+  dueReminderTemplateBn?: string;
   schemaVersion: number;
   hasPendingWrites?: boolean;
 }
@@ -125,6 +129,46 @@ export interface RecalculatePreviewResult {
   classDiffs: ClassDuesDiff[];
   totalStudentsChecked: number;
   totalClassesChecked: number;
+}
+
+export type MonthlyFeeSkipReason =
+  | 'already_generated'
+  | 'zero_fee'
+  | 'inactive'
+  | 'joined_after_month';
+
+export interface MonthlyFeeBillableStudent {
+  studentId: string;
+  name: string;
+  roll: string;
+  classId: string;
+  className: string;
+  amount: number;
+}
+
+export interface MonthlyFeeSkippedStudent {
+  studentId: string;
+  name: string;
+  roll: string;
+  classId: string;
+  className: string;
+  monthlyFee: number;
+  reason: MonthlyFeeSkipReason;
+}
+
+export interface MonthlyFeeClassSummary {
+  classId: string;
+  className: string;
+  studentCount: number;
+  totalAmount: number;
+}
+
+export interface MonthlyFeePreviewResult {
+  month: string;
+  billable: MonthlyFeeBillableStudent[];
+  skipped: MonthlyFeeSkippedStudent[];
+  classSummaries: MonthlyFeeClassSummary[];
+  totalAmount: number;
 }
 
 export type Language = 'bn' | 'en';

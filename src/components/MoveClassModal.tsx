@@ -95,7 +95,7 @@ export const MoveClassModal: React.FC<MoveClassModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+      className="fixed inset-0 z-50 flex flex-col overflow-y-auto bg-white px-4 py-4 md:items-center md:justify-center md:bg-slate-900/50 md:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget && !saving) onClose();
       }}
@@ -103,43 +103,45 @@ export const MoveClassModal: React.FC<MoveClassModalProps> = ({
       <div
         role="dialog"
         aria-modal="true"
-        className="w-full max-w-[560px] rounded-2xl bg-white p-6 shadow-xl"
+        className="w-full md:max-w-[560px] md:rounded-2xl md:bg-white md:p-6 md:shadow-xl"
       >
         <div className="flex items-center justify-between gap-3">
-          <h3 className="text-xl font-bold text-slate-900">{t.moveClassTitle}</h3>
+          <h3 className="text-[22px] md:text-xl font-bold text-slate-900">{t.moveClassTitle}</h3>
           <button
             type="button"
             disabled={saving}
             onClick={onClose}
             aria-label={t.closeButton}
-            className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+            className="flex h-12 w-12 md:h-11 md:w-11 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
           >
-            <X className="h-5 w-5" />
+            <X className="h-6 w-6 md:h-5 md:w-5" />
           </button>
         </div>
 
         {error && (
-          <div className="mt-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-base font-medium text-red-700">
+          <div className="mt-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[17px] md:text-base font-medium text-red-700">
             {error}
           </div>
         )}
 
         <form onSubmit={handleSubmit} className="mt-4 space-y-4">
           <div>
-            <p className="text-sm font-medium text-slate-500">{t.currentClassLabel}</p>
-            <p className="mt-0.5 text-base font-semibold text-slate-900">
+            <p className="text-[15px] md:text-sm font-medium text-slate-500">
+              {t.currentClassLabel}
+            </p>
+            <p className="mt-0.5 text-[17px] md:text-base font-semibold text-slate-900">
               {currentClass?.name || '-'}
             </p>
           </div>
 
           {targetClasses.length === 0 ? (
-            <p className="text-base text-slate-600">{t.noClassesTitle}</p>
+            <p className="text-[17px] md:text-base text-slate-600">{t.noClassesTitle}</p>
           ) : (
             <>
               <div>
                 <label
                   htmlFor="move-target-class"
-                  className="block text-base font-semibold text-slate-800"
+                  className="block text-[17px] md:text-base font-semibold text-slate-800"
                 >
                   {t.targetClassLabel}
                 </label>
@@ -147,7 +149,7 @@ export const MoveClassModal: React.FC<MoveClassModalProps> = ({
                   id="move-target-class"
                   value={targetClassId || targetClasses[0]?.id || ''}
                   onChange={(e) => setTargetClassId(e.target.value)}
-                  className="mt-1.5 w-full min-h-[48px] rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-base text-slate-900 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
+                  className="mt-1.5 w-full min-h-[52px] md:min-h-[48px] rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-[17px] md:text-base text-slate-900 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
                 >
                   {targetClasses.map((cls) => (
                     <option key={cls.id} value={cls.id}>
@@ -160,7 +162,7 @@ export const MoveClassModal: React.FC<MoveClassModalProps> = ({
               <div>
                 <label
                   htmlFor="move-new-roll"
-                  className="block text-base font-semibold text-slate-800"
+                  className="block text-[17px] md:text-base font-semibold text-slate-800"
                 >
                   {t.newRollLabel}
                 </label>
@@ -170,18 +172,18 @@ export const MoveClassModal: React.FC<MoveClassModalProps> = ({
                   required
                   value={newRoll}
                   onChange={(e) => setNewRoll(e.target.value)}
-                  className="mt-1.5 w-full min-h-[48px] rounded-xl border border-slate-200 px-3.5 py-2.5 text-base text-slate-900 tabular-nums focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
+                  className="mt-1.5 w-full min-h-[52px] md:min-h-[48px] rounded-xl border border-slate-200 px-3.5 py-2.5 text-[17px] md:text-base text-slate-900 tabular-nums focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
                 />
               </div>
             </>
           )}
 
-          <div className="flex gap-3 pt-2">
+          <div className="flex flex-col-reverse gap-2.5 pt-2 md:flex-row md:gap-3">
             <button
               type="button"
               disabled={saving}
               onClick={onClose}
-              className="flex-1 min-h-[48px] rounded-xl border border-slate-200 bg-white px-4 py-3 text-base font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+              className="w-full md:flex-1 min-h-[52px] md:min-h-[48px] rounded-xl border border-slate-200 bg-white px-4 py-3 text-[17px] md:text-base font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
             >
               {t.cancelButton}
             </button>
@@ -189,7 +191,7 @@ export const MoveClassModal: React.FC<MoveClassModalProps> = ({
               <button
                 type="submit"
                 disabled={saving}
-                className="flex-1 min-h-[48px] rounded-xl bg-[#00C896] px-4 py-3 text-base font-bold text-white hover:bg-[#00b386] active:scale-[0.99] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2"
+                className="w-full md:flex-1 min-h-[52px] md:min-h-[48px] rounded-xl bg-[#00C896] px-4 py-3 text-[17px] md:text-base font-bold text-white hover:bg-[#00b386] active:scale-[0.99] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2"
               >
                 {saving ? t.savingButton : t.moveConfirmButton}
               </button>

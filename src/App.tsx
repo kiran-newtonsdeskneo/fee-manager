@@ -17,8 +17,9 @@ import { PWAInstallButton } from './components/PWAInstallButton';
 import { PWAUpdateBanner } from './components/PWAUpdateBanner';
 import { ReceiptModal } from './components/ReceiptModal';
 import { SyncStatusBar } from './components/SyncStatusBar';
+import { VoidChargeModal } from './components/VoidChargeModal';
 import { VoidPaymentModal } from './components/VoidPaymentModal';
-import { WhatsAppShareModal } from './components/WhatsAppShareModal';
+import { CustomWhatsAppSharePayload, WhatsAppShareModal } from './components/WhatsAppShareModal';
 import {
   clearOfflineData,
   getLastSyncedAt,
@@ -44,6 +45,7 @@ import { HomeScreen } from './screens/HomeScreen';
 import { InitialSyncScreen } from './screens/InitialSyncScreen';
 import { LoginScreen } from './screens/LoginScreen';
 import { PlaceholderScreen } from './screens/PlaceholderScreen';
+import { ReportsScreen } from './screens/ReportsScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { StudentDetailScreen } from './screens/StudentDetailScreen';
 import { StudentFormScreen } from './screens/StudentFormScreen';
@@ -131,7 +133,10 @@ export default function App() {
   const [activeReceipt, setActiveReceipt] = useState<PaymentDoc | null>(null);
   const [receiptJustSaved, setReceiptJustSaved] = useState(false);
   const [whatsAppTarget, setWhatsAppTarget] = useState<PaymentDoc | null>(null);
+  const [customWhatsAppShare, setCustomWhatsAppShare] =
+    useState<CustomWhatsAppSharePayload | null>(null);
   const [voidTarget, setVoidTarget] = useState<PaymentDoc | null>(null);
+  const [voidChargeTarget, setVoidChargeTarget] = useState<ChargeDoc | null>(null);
 
   const navigateTo = useCallback(
     (next: HashRouteState, options?: { replace?: boolean }) => {
@@ -194,7 +199,9 @@ export default function App() {
         setActiveReceipt(null);
         setReceiptJustSaved(false);
         setWhatsAppTarget(null);
+        setCustomWhatsAppShare(null);
         setVoidTarget(null);
+        setVoidChargeTarget(null);
         setCollectPreselectStudentId(null);
         setAppConfig(null);
         setLastSyncedAt(null);
@@ -431,17 +438,19 @@ export default function App() {
   if (!configured) {
     return (
       <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4">
-        <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-sm border border-slate-100 text-center">
+        <div className="w-full max-w-md rounded-2xl bg-white p-4 md:p-6 shadow-sm border border-slate-100 text-center">
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-50 text-[#00A87E]">
             <Wrench className="h-7 w-7" />
           </div>
-          <h1 className="mt-4 text-xl font-bold text-slate-900">{t.configTitle}</h1>
-          <p className="mt-2 text-base leading-relaxed text-slate-600">{t.configDesc}</p>
-          <div className="mt-5 flex justify-center gap-2">
+          <h1 className="mt-4 text-[22px] md:text-xl font-bold text-slate-900">{t.configTitle}</h1>
+          <p className="mt-2 text-[17px] md:text-base leading-relaxed text-slate-600">
+            {t.configDesc}
+          </p>
+          <div className="mt-5 flex flex-col gap-2.5 md:flex-row md:justify-center md:gap-2">
             <button
               type="button"
               onClick={() => handleChangeLang('bn')}
-              className={`min-h-[44px] rounded-xl px-4 py-2 text-base font-semibold ${
+              className={`min-h-[52px] md:min-h-[44px] w-full md:w-auto rounded-xl px-4 py-2 text-[17px] md:text-base font-semibold ${
                 lang === 'bn' ? 'bg-[#00C896] text-white' : 'bg-slate-100 text-slate-700'
               }`}
             >
@@ -450,7 +459,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => handleChangeLang('en')}
-              className={`min-h-[44px] rounded-xl px-4 py-2 text-base font-semibold ${
+              className={`min-h-[52px] md:min-h-[44px] w-full md:w-auto rounded-xl px-4 py-2 text-[17px] md:text-base font-semibold ${
                 lang === 'en' ? 'bg-[#00C896] text-white' : 'bg-slate-100 text-slate-700'
               }`}
             >
@@ -518,12 +527,16 @@ export default function App() {
   if (appConfig && APP_VERSION < appConfig.minVersion) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
-        <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-sm border border-red-100 text-center">
+        <div className="w-full max-w-md rounded-2xl bg-white p-4 md:p-6 shadow-sm border border-red-100 text-center">
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-red-50 text-red-600">
             <AlertTriangle className="h-7 w-7" />
           </div>
-          <h1 className="mt-4 text-2xl font-bold text-slate-900">{t.updateRequiredTitle}</h1>
-          <p className="mt-2 text-base leading-relaxed text-slate-600">{t.updateRequiredDesc}</p>
+          <h1 className="mt-4 text-[22px] md:text-2xl font-bold text-slate-900">
+            {t.updateRequiredTitle}
+          </h1>
+          <p className="mt-2 text-[17px] md:text-base leading-relaxed text-slate-600">
+            {t.updateRequiredDesc}
+          </p>
           <div className="mt-6 space-y-2.5">
             <button
               type="button"
@@ -539,7 +552,7 @@ export default function App() {
                   setRefreshingVersion(false);
                 }
               }}
-              className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#00C896] px-4 py-3 text-base font-bold text-white hover:bg-[#00b386] disabled:opacity-50"
+              className="inline-flex min-h-[52px] md:min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#00C896] px-4 py-3 text-[17px] md:text-base font-bold text-white hover:bg-[#00b386] disabled:opacity-50"
             >
               <RefreshCw className={`h-5 w-5 ${refreshingVersion ? 'animate-spin' : ''}`} />
               <span>{!isOnline ? t.needsInternetLabel : t.checkVersionButton}</span>
@@ -547,7 +560,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => void logoutUser()}
-              className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-base font-semibold text-slate-700 hover:bg-slate-50"
+              className="inline-flex min-h-[52px] md:min-h-[48px] w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-[17px] md:text-base font-semibold text-slate-700 hover:bg-slate-50"
             >
               <LogOut className="h-5 w-5" />
               <span>{t.logout}</span>
@@ -564,13 +577,13 @@ export default function App() {
       <div className="min-h-screen bg-slate-50 flex flex-col">
         <header className="bg-[#00C896] text-white">
           <div className="mx-auto flex max-w-3xl items-center justify-between px-4 py-3.5">
-            <span className="text-xl font-bold truncate">
+            <span className="text-[22px] md:text-xl font-bold truncate">
               {appConfig?.instituteName || t.appName}
             </span>
             <button
               type="button"
               onClick={() => handleChangeLang(lang === 'bn' ? 'en' : 'bn')}
-              className="min-h-[44px] rounded-xl bg-white/20 px-3.5 py-2 text-base font-semibold text-white"
+              className="min-h-[52px] md:min-h-[44px] rounded-xl bg-white/20 px-4 py-2 text-[17px] md:text-base font-semibold text-white"
             >
               {lang === 'bn' ? 'EN' : 'বাংলা'}
             </button>
@@ -583,7 +596,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => void logoutUser()}
-            className="mt-4 flex w-full min-h-[48px] items-center justify-center gap-2 rounded-2xl border border-red-200 bg-white px-4 py-3 text-base font-bold text-red-600 shadow-sm"
+            className="mt-4 flex w-full min-h-[52px] md:min-h-[48px] items-center justify-center gap-2 rounded-2xl border border-red-200 bg-white px-4 py-3 text-[17px] md:text-base font-bold text-red-600 shadow-sm"
           >
             <LogOut className="h-5 w-5" />
             <span>{t.logout}</span>
@@ -643,6 +656,12 @@ export default function App() {
     ? classes.find((c) => c.id === (whatsAppStudent?.classId || liveWhatsAppPayment.classId)) ||
       null
     : null;
+  const whatsAppReceivedBy = liveWhatsAppPayment
+    ? users.find((u) => u.id === liveWhatsAppPayment.createdBy)?.name ||
+      (liveWhatsAppPayment.createdBy === userProfile.id
+        ? userProfile.name
+        : liveWhatsAppPayment.createdBy)
+    : '';
 
   const handleSyncNow = async () => {
     const syncedAt = await performInitialSync(userProfile);
@@ -654,12 +673,12 @@ export default function App() {
     window.location.reload();
   };
 
-  const navItems: { key: TabKey; label: string; icon: React.ReactNode }[] = [
-    { key: 'home', label: t.navHome, icon: <Home className="h-5 w-5 shrink-0" /> },
-    { key: 'students', label: t.navStudents, icon: <Users className="h-5 w-5 shrink-0" /> },
-    { key: 'collect', label: t.navCollect, icon: <IndianRupee className="h-5 w-5 shrink-0" /> },
-    { key: 'reports', label: t.navReports, icon: <BarChart3 className="h-5 w-5 shrink-0" /> },
-    { key: 'settings', label: t.navSettings, icon: <SettingsIcon className="h-5 w-5 shrink-0" /> },
+  const navItems: { key: TabKey; label: string; Icon: React.ComponentType<{ className?: string }> }[] = [
+    { key: 'home', label: t.navHome, Icon: Home },
+    { key: 'students', label: t.navStudents, Icon: Users },
+    { key: 'collect', label: t.navCollect, Icon: IndianRupee },
+    { key: 'reports', label: t.navReports, Icon: BarChart3 },
+    { key: 'settings', label: t.navSettings, Icon: SettingsIcon },
   ];
 
   const currentPageTitle =
@@ -697,6 +716,7 @@ export default function App() {
         <nav aria-label="Sidebar Navigation" className="flex-1 space-y-1 overflow-y-auto p-3">
           {navItems.map((item) => {
             const active = activeTab === item.key;
+            const ItemIcon = item.Icon;
             return (
               <button
                 key={item.key}
@@ -708,7 +728,7 @@ export default function App() {
                     : 'font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900'
                 }`}
               >
-                {item.icon}
+                <ItemIcon className="h-5 w-5 shrink-0" />
                 <span className="truncate">{item.label}</span>
               </button>
             );
@@ -739,7 +759,9 @@ export default function App() {
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-lg font-extrabold text-[#00A87E]">
               ₹
             </div>
-            <h1 className="truncate text-lg font-bold tracking-tight">{headerTitle}</h1>
+            <h1 className="truncate text-[22px] md:text-lg font-bold tracking-tight">
+              {headerTitle}
+            </h1>
           </div>
           <PWAInstallButton lang={lang} variant="header" />
         </div>
@@ -758,16 +780,16 @@ export default function App() {
           {dataError && (
             <div
               role="alert"
-              className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-base font-medium text-red-700"
+              className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[17px] md:text-base font-medium text-red-700"
             >
               <span>{dataError}</span>
               <button
                 type="button"
                 onClick={() => setDataError(null)}
                 aria-label={t.closeButton}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-red-600 hover:bg-red-100"
+                className="flex h-12 w-12 md:h-9 md:w-9 shrink-0 items-center justify-center rounded-lg text-red-600 hover:bg-red-100"
               >
-                <X className="h-4 w-4" />
+                <X className="h-5 w-5 md:h-4 md:w-4" />
               </button>
             </div>
           )}
@@ -882,8 +904,12 @@ export default function App() {
                       setReceiptJustSaved(false);
                       setActiveReceipt(p);
                     }}
-                    onShareWhatsApp={(p) => setWhatsAppTarget(p)}
+                    onShareWhatsApp={(p) => {
+                      setCustomWhatsAppShare(null);
+                      setWhatsAppTarget(p);
+                    }}
                     onVoidPayment={(p) => setVoidTarget(p)}
+                    onVoidCharge={(ch) => setVoidChargeTarget(ch)}
                     onDeactivated={() =>
                       navigateTo(
                         {
@@ -983,12 +1009,29 @@ export default function App() {
                 setReceiptJustSaved(false);
                 setActiveReceipt(p);
               }}
-              onShareWhatsApp={(p) => setWhatsAppTarget(p)}
+              onShareWhatsApp={(p) => {
+                setCustomWhatsAppShare(null);
+                setWhatsAppTarget(p);
+              }}
             />
           )}
 
           {activeTab === 'reports' && (
-            <PlaceholderScreen title={t.reportsSoonTitle} description={t.reportsSoonDesc} />
+            <ReportsScreen
+              lang={lang}
+              role={userProfile.role}
+              uid={userProfile.id}
+              classes={classes}
+              students={students}
+              charges={charges}
+              payments={payments}
+              appConfig={appConfig}
+              loading={dataLoading}
+              onShareWhatsApp={(payload) => {
+                setWhatsAppTarget(null);
+                setCustomWhatsAppShare(payload);
+              }}
+            />
           )}
 
           {activeTab === 'settings' && (
@@ -998,6 +1041,8 @@ export default function App() {
               currentUser={userProfile}
               appConfig={appConfig}
               classes={classes}
+              students={students}
+              payments={payments}
               users={users}
               pendingCount={pendingCount}
               lastSyncedAt={lastSyncedAt}
@@ -1017,17 +1062,20 @@ export default function App() {
         <div className="mx-auto grid max-w-3xl grid-cols-5 md:max-w-[1200px]">
           {navItems.map((item) => {
             const active = activeTab === item.key;
+            const ItemIcon = item.Icon;
             return (
               <button
                 key={item.key}
                 type="button"
                 onClick={() => handleSwitchTab(item.key)}
-                className={`flex min-h-[56px] flex-col items-center justify-center gap-0.5 px-1 py-1.5 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#00C896] ${
+                className={`flex min-h-[68px] md:min-h-[56px] flex-col items-center justify-center gap-0.5 px-1 py-1.5 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#00C896] ${
                   active ? 'text-[#00A87E]' : 'text-slate-500 hover:text-slate-800'
                 }`}
               >
-                {item.icon}
-                <span className="text-xs font-semibold truncate max-w-full">{item.label}</span>
+                <ItemIcon className="h-[26px] w-[26px] md:h-5 md:w-5 shrink-0" />
+                <span className="text-[13px] md:text-xs font-semibold truncate max-w-full">
+                  {item.label}
+                </span>
               </button>
             );
           })}
@@ -1075,17 +1123,25 @@ export default function App() {
           setActiveReceipt(null);
           setReceiptJustSaved(false);
         }}
-        onShareWhatsApp={(p) => setWhatsAppTarget(p)}
+        onShareWhatsApp={(p) => {
+          setCustomWhatsAppShare(null);
+          setWhatsAppTarget(p);
+        }}
       />
 
       <WhatsAppShareModal
-        open={Boolean(liveWhatsAppPayment)}
+        open={Boolean(liveWhatsAppPayment || customWhatsAppShare)}
         lang={lang}
         payment={liveWhatsAppPayment}
         student={whatsAppStudent}
         classDoc={whatsAppClass}
         appConfig={appConfig}
-        onClose={() => setWhatsAppTarget(null)}
+        receivedByName={whatsAppReceivedBy}
+        customShare={customWhatsAppShare}
+        onClose={() => {
+          setWhatsAppTarget(null);
+          setCustomWhatsAppShare(null);
+        }}
       />
 
       <VoidPaymentModal
@@ -1098,6 +1154,20 @@ export default function App() {
           voidTarget ? students.find((s) => s.id === voidTarget.studentId)?.name : undefined
         }
         onClose={() => setVoidTarget(null)}
+      />
+
+      <VoidChargeModal
+        open={Boolean(voidChargeTarget)}
+        lang={lang}
+        role={userProfile.role}
+        uid={userProfile.id}
+        charge={voidChargeTarget}
+        studentName={
+          voidChargeTarget
+            ? students.find((s) => s.id === voidChargeTarget.studentId)?.name
+            : undefined
+        }
+        onClose={() => setVoidChargeTarget(null)}
       />
     </>
   );

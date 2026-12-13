@@ -2,7 +2,14 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Check, Copy, MessageCircle, RotateCcw, X } from 'lucide-react';
 import { translations } from '../i18n/translations';
 import { AppConfigDoc, ClassDoc, Language, PaymentDoc, StudentDoc } from '../types';
-import { buildWhatsAppReceiptText, buildWhatsAppShareUrl } from '../utils/numberToWords';
+import { buildReceiptMessageFromTemplate } from '../utils/messageTemplates';
+import { buildWhatsAppShareUrl } from '../utils/numberToWords';
+
+export interface CustomWhatsAppSharePayload {
+  title?: string;
+  phone: string;
+  defaultMessage: string;
+}
 
 interface WhatsAppShareModalProps {
   open: boolean;
@@ -11,6 +18,8 @@ interface WhatsAppShareModalProps {
   student?: StudentDoc | null;
   classDoc?: ClassDoc | null;
   appConfig: AppConfigDoc | null;
+  receivedByName?: string;
+  customShare?: CustomWhatsAppSharePayload | null;
   onClose: () => void;
 }
 
@@ -21,26 +30,24 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
   student,
   classDoc,
   appConfig,
+  receivedByName = '',
+  customShare = null,
   onClose,
 }) => {
   const t = translations[lang];
 
   const defaultMessage = useMemo(() => {
+    if (customShare) return customShare.defaultMessage;
     if (!payment) return '';
-    return buildWhatsAppReceiptText({
+    return buildReceiptMessageFromTemplate({
       lang,
-      instituteName: appConfig?.instituteName?.trim() || t.appName,
-      receiptId: payment.id,
-      paidOn: payment.paidOn,
-      studentName: student?.name || payment.studentId,
-      roll: student?.roll,
-      className: classDoc?.name,
-      amount: payment.amount,
-      method: payment.method,
-      balanceDue: student ? student.balance : 0,
-      voided: payment.voided,
+      appConfig,
+      payment,
+      student,
+      classDoc,
+      receivedByName,
     });
-  }, [lang, appConfig?.instituteName, t.appName, payment, student, classDoc?.name]);
+  }, [customShare, lang, appConfig, payment, student, classDoc, receivedByName]);
 
   const [message, setMessage] = useState(defaultMessage);
   const [copied, setCopied] = useState(false);
@@ -61,9 +68,11 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, onClose]);
 
-  if (!open || !payment) return null;
+  if (!open || (!payment && !customShare)) return null;
 
-  const whatsappUrl = buildWhatsAppShareUrl(student?.phone || '', message);
+  const targetPhone = customShare ? customShare.phone : student?.phone || '';
+  const modalTitle = customShare?.title || t.whatsappEditorTitle;
+  const whatsappUrl = buildWhatsAppShareUrl(targetPhone, message);
 
   const handleCopy = async () => {
     try {
@@ -88,19 +97,19 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/50 p-4"
+      className="fixed inset-0 z-[60] flex flex-col bg-white overflow-y-auto md:items-center md:justify-center md:bg-slate-900/50 md:p-4"
       role="dialog"
       aria-modal="true"
-      aria-label={t.whatsappEditorTitle}
+      aria-label={modalTitle}
     >
-      <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl sm:p-6">
+      <div className="w-full min-h-full px-4 py-4 md:min-h-0 md:max-w-md md:rounded-2xl md:bg-white md:p-6 md:shadow-2xl">
         <div className="flex items-center justify-between gap-3">
-          <h3 className="text-xl font-bold text-slate-900">{t.whatsappEditorTitle}</h3>
+          <h3 className="text-[22px] md:text-xl font-bold text-slate-900">{modalTitle}</h3>
           <button
             type="button"
             onClick={onClose}
             aria-label={t.closeButton}
-            className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+            className="flex h-12 w-12 md:h-11 md:w-11 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
           >
             <X className="h-5 w-5" />
           </button>
@@ -109,7 +118,7 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
         <div className="mt-4">
           <label
             htmlFor="whatsapp-message-input"
-            className="block text-base font-semibold text-slate-800"
+            className="block text-[17px] md:text-base font-semibold text-slate-800"
           >
             {t.whatsappMessageLabel}
           </label>
@@ -118,7 +127,7 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
             rows={8}
             value={message}
             onChange={(e) => setMessage(e.target.value)}
-            className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-base leading-relaxed text-slate-900 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/30"
+            className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-[17px] md:text-base leading-relaxed text-slate-900 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/30"
           />
         </div>
 
@@ -127,17 +136,17 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
             href={whatsappUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#00C896] px-4 py-3 text-base font-bold text-white shadow-sm transition hover:bg-[#00b386] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2"
+            className="flex min-h-[52px] md:min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#00C896] px-4 py-3 text-[17px] md:text-base font-bold text-white shadow-sm transition hover:bg-[#00b386] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2"
           >
             <MessageCircle className="h-5 w-5 shrink-0" />
             <span>{t.sendOnWhatsAppButton}</span>
           </a>
 
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
             <button
               type="button"
               onClick={() => setMessage(defaultMessage)}
-              className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-base font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+              className="flex min-h-[52px] md:min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-[17px] md:text-base font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
             >
               <RotateCcw className="h-4 w-4 shrink-0" />
               <span className="truncate">{t.resetToDefaultButton}</span>
@@ -146,7 +155,7 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
             <button
               type="button"
               onClick={() => void handleCopy()}
-              className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-base font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+              className="flex min-h-[52px] md:min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-[17px] md:text-base font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
             >
               {copied ? (
                 <>
@@ -164,7 +173,7 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="flex min-h-[44px] items-center justify-center rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-base font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+              className="flex min-h-[52px] md:min-h-[44px] items-center justify-center rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-[17px] md:text-base font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
             >
               {t.cancelButton}
             </button>

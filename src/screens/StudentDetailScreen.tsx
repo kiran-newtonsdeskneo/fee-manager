@@ -40,6 +40,7 @@ interface StudentDetailScreenProps {
   onOpenReceipt: (payment: PaymentDoc) => void;
   onShareWhatsApp: (payment: PaymentDoc) => void;
   onVoidPayment: (payment: PaymentDoc) => void;
+  onVoidCharge: (charge: ChargeDoc) => void;
   onDeactivated: () => void;
 }
 
@@ -56,6 +57,7 @@ type StatementRow =
       voidReason: string;
       hasPendingWrites?: boolean;
       runningBalance: number;
+      charge: ChargeDoc;
     }
   | {
       kind: 'payment';
@@ -108,6 +110,7 @@ export const StudentDetailScreen: React.FC<StudentDetailScreenProps> = ({
   onOpenReceipt,
   onShareWhatsApp,
   onVoidPayment,
+  onVoidCharge,
   onDeactivated,
 }) => {
   const t = translations[lang];
@@ -180,6 +183,7 @@ export const StudentDetailScreen: React.FC<StudentDetailScreenProps> = ({
         voided: ch.voided,
         voidReason: ch.voidReason,
         hasPendingWrites: ch.hasPendingWrites,
+        charge: ch,
       });
     });
 
@@ -231,20 +235,20 @@ export const StudentDetailScreen: React.FC<StudentDetailScreenProps> = ({
   const renderRunningBalance = (bal: number) => {
     if (bal > 0) {
       return (
-        <span className="text-sm font-semibold text-red-600 tabular-nums">
+        <span className="text-[15px] md:text-sm font-semibold text-red-600 tabular-nums">
           {t.runningBalanceShort}: {t.statusDue} {formatRupees(bal)}
         </span>
       );
     }
     if (bal < 0) {
       return (
-        <span className="text-sm font-semibold text-emerald-700 tabular-nums">
+        <span className="text-[15px] md:text-sm font-semibold text-emerald-700 tabular-nums">
           {t.runningBalanceShort}: {t.advanceLabel} {formatRupees(Math.abs(bal))}
         </span>
       );
     }
     return (
-      <span className="text-sm font-medium text-slate-600 tabular-nums">
+      <span className="text-[15px] md:text-sm font-medium text-slate-600 tabular-nums">
         {t.runningBalanceShort}: 0
       </span>
     );
@@ -259,12 +263,14 @@ export const StudentDetailScreen: React.FC<StudentDetailScreenProps> = ({
             onClick={onBack}
             className={`${
               isSidePanel ? 'inline-flex lg:hidden' : 'inline-flex'
-            } min-h-[44px] items-center gap-2 rounded-xl bg-white px-3.5 py-2 text-base font-semibold text-slate-700 shadow-sm border border-slate-200 hover:bg-slate-50 active:scale-[0.98] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]`}
+            } min-h-[52px] md:min-h-[44px] items-center gap-2 rounded-xl bg-white px-3.5 py-2 text-[17px] md:text-base font-semibold text-slate-700 shadow-sm border border-slate-200 hover:bg-slate-50 active:scale-[0.98] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]`}
           >
             <ArrowLeft className="h-5 w-5" />
             <span>{t.backButton}</span>
           </button>
-          <h2 className="truncate text-xl font-bold text-slate-900">{t.studentDetails}</h2>
+          <h2 className="truncate text-[22px] md:text-xl font-bold text-slate-900">
+            {t.studentDetails}
+          </h2>
         </div>
 
         {(isSidePanel || isExpanded) && (
@@ -295,21 +301,23 @@ export const StudentDetailScreen: React.FC<StudentDetailScreenProps> = ({
       </div>
 
       {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-base font-medium text-red-700">
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[17px] md:text-base font-medium text-red-700">
           {error}
         </div>
       )}
 
       {/* Two columns when full width (@2xl / desktop full view), stacked in 480px side panel and mobile */}
       <div className="grid grid-cols-1 gap-5 @2xl:grid-cols-2 @2xl:items-start">
-        <div className="rounded-2xl bg-white p-5 shadow-sm border border-slate-100">
+        <div className="rounded-2xl bg-white p-4 md:p-5 shadow-sm border border-slate-100">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
               <div className="flex items-center gap-2 min-w-0">
-                <h3 className="text-2xl font-bold text-slate-900 break-words">{student.name}</h3>
+                <h3 className="text-[22px] md:text-2xl font-bold text-slate-900 break-words">
+                  {student.name}
+                </h3>
                 <SyncBadge hasPendingWrites={student.hasPendingWrites} lang={lang} />
               </div>
-              <p className="mt-1 text-base text-slate-600">
+              <p className="mt-1 text-[15px] md:text-base text-slate-600">
                 {classDoc?.name || '-'}
                 <span className="mx-2 text-slate-300">·</span>
                 <span className="tabular-nums">
@@ -319,31 +327,33 @@ export const StudentDetailScreen: React.FC<StudentDetailScreenProps> = ({
             </div>
 
             <div className="text-right shrink-0 flex flex-col items-end gap-1">
-              <p className="text-sm font-medium text-slate-500">{t.currentBalance}</p>
+              <p className="text-[15px] md:text-sm font-medium text-slate-500">
+                {t.currentBalance}
+              </p>
               {isDue ? (
                 <>
-                  <p className="text-2xl font-extrabold text-red-600 tabular-nums">
+                  <p className="text-[22px] md:text-2xl font-extrabold text-red-600 tabular-nums">
                     {formatRupees(student.balance)}
                   </p>
-                  <span className="rounded-lg bg-red-50 px-2.5 py-0.5 text-sm font-semibold text-red-700">
+                  <span className="rounded-lg bg-red-50 px-2.5 py-0.5 text-[14px] md:text-sm font-semibold text-red-700">
                     {t.statusDue}
                   </span>
                 </>
               ) : isAdvance ? (
                 <>
-                  <p className="text-2xl font-extrabold text-emerald-700 tabular-nums">
+                  <p className="text-[22px] md:text-2xl font-extrabold text-emerald-700 tabular-nums">
                     {t.advanceLabel} {formatRupees(Math.abs(student.balance))}
                   </p>
-                  <span className="rounded-lg bg-emerald-50 px-2.5 py-0.5 text-sm font-semibold text-emerald-700">
+                  <span className="rounded-lg bg-emerald-50 px-2.5 py-0.5 text-[14px] md:text-sm font-semibold text-emerald-700">
                     {t.statusAdvance}
                   </span>
                 </>
               ) : (
                 <>
-                  <p className="text-2xl font-bold text-slate-700 tabular-nums">
+                  <p className="text-[22px] md:text-2xl font-bold text-slate-700 tabular-nums">
                     {formatRupees(0)}
                   </p>
-                  <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-0.5 text-sm font-semibold text-slate-700">
+                  <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-0.5 text-[14px] md:text-sm font-semibold text-slate-700">
                     <Check className="h-3.5 w-3.5" />
                     <span>{t.statusPaid}</span>
                   </span>
@@ -354,26 +364,32 @@ export const StudentDetailScreen: React.FC<StudentDetailScreenProps> = ({
 
           <dl className="mt-5 grid grid-cols-1 gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2">
             <div>
-              <dt className="text-sm font-medium text-slate-500">{t.guardianNameLabel}</dt>
-              <dd className="mt-0.5 text-base font-semibold text-slate-900">
+              <dt className="text-[15px] md:text-sm font-medium text-slate-500">
+                {t.guardianNameLabel}
+              </dt>
+              <dd className="mt-0.5 text-[17px] md:text-base font-semibold text-slate-900">
                 {student.guardianName}
               </dd>
             </div>
             <div>
-              <dt className="text-sm font-medium text-slate-500">{t.phoneLabel}</dt>
-              <dd className="mt-0.5 text-base font-semibold text-slate-900 tabular-nums">
+              <dt className="text-[15px] md:text-sm font-medium text-slate-500">{t.phoneLabel}</dt>
+              <dd className="mt-0.5 text-[17px] md:text-base font-semibold text-slate-900 tabular-nums">
                 {student.phone}
               </dd>
             </div>
             <div>
-              <dt className="text-sm font-medium text-slate-500">{t.monthlyFeeLabel}</dt>
-              <dd className="mt-0.5 text-base font-semibold text-slate-900 tabular-nums">
+              <dt className="text-[15px] md:text-sm font-medium text-slate-500">
+                {t.monthlyFeeLabel}
+              </dt>
+              <dd className="mt-0.5 text-[17px] md:text-base font-semibold text-slate-900 tabular-nums">
                 {formatRupees(student.monthlyFee)}
               </dd>
             </div>
             <div>
-              <dt className="text-sm font-medium text-slate-500">{t.joinDateLabel}</dt>
-              <dd className="mt-0.5 text-base font-semibold text-slate-900 tabular-nums">
+              <dt className="text-[15px] md:text-sm font-medium text-slate-500">
+                {t.joinDateLabel}
+              </dt>
+              <dd className="mt-0.5 text-[17px] md:text-base font-semibold text-slate-900 tabular-nums">
                 {student.joinDate}
               </dd>
             </div>
@@ -383,18 +399,18 @@ export const StudentDetailScreen: React.FC<StudentDetailScreenProps> = ({
             <button
               type="button"
               onClick={onCollectPayment}
-              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#00C896] px-4 py-2.5 text-base font-bold text-white shadow-sm hover:bg-[#00b386] active:scale-[0.98] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2"
+              className="flex min-h-[52px] md:min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#00C896] px-4 py-2.5 text-[17px] md:text-base font-bold text-white shadow-sm hover:bg-[#00b386] active:scale-[0.98] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2"
             >
               <IndianRupee className="h-5 w-5" />
               <span>{t.collectPaymentButton}</span>
             </button>
 
             {role === 'admin' && (
-              <div className="flex flex-wrap gap-2.5">
+              <div className="flex flex-col gap-2.5 md:flex-row md:flex-wrap">
                 <button
                   type="button"
                   onClick={onEdit}
-                  className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-base font-semibold text-slate-800 hover:bg-slate-50 active:scale-[0.98] transition whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+                  className="w-full md:flex-1 min-h-[52px] md:min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-[17px] md:text-base font-semibold text-slate-800 hover:bg-slate-50 active:scale-[0.98] transition whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
                 >
                   <Pencil className="h-4 w-4" />
                   <span>{t.editButton}</span>
@@ -403,7 +419,7 @@ export const StudentDetailScreen: React.FC<StudentDetailScreenProps> = ({
                 <button
                   type="button"
                   onClick={onMoveClass}
-                  className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-base font-semibold text-slate-800 hover:bg-slate-50 active:scale-[0.98] transition whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+                  className="w-full md:flex-1 min-h-[52px] md:min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-[17px] md:text-base font-semibold text-slate-800 hover:bg-slate-50 active:scale-[0.98] transition whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
                 >
                   <ArrowRightLeft className="h-4 w-4" />
                   <span>{t.moveClassButton}</span>
@@ -412,7 +428,7 @@ export const StudentDetailScreen: React.FC<StudentDetailScreenProps> = ({
                 <button
                   type="button"
                   onClick={() => setConfirmDeactivate(true)}
-                  className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-base font-semibold text-red-700 hover:bg-red-100 active:scale-[0.98] transition whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+                  className="w-full md:w-auto min-h-[52px] md:min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-[17px] md:text-base font-semibold text-red-700 hover:bg-red-100 active:scale-[0.98] transition whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
                 >
                   <Trash2 className="h-4 w-4" />
                   <span>{t.deactivateButton}</span>
@@ -422,15 +438,17 @@ export const StudentDetailScreen: React.FC<StudentDetailScreenProps> = ({
           </div>
         </div>
 
-        <section className="rounded-2xl bg-white p-5 shadow-sm border border-slate-100">
-          <h3 className="text-lg font-bold text-slate-900">{t.statementHeading}</h3>
+        <section className="rounded-2xl bg-white p-4 md:p-5 shadow-sm border border-slate-100">
+          <h3 className="text-[18px] md:text-lg font-bold text-slate-900">
+            {t.statementHeading}
+          </h3>
 
           {loadingLedger ? (
             <div className="mt-3">
               <ListSkeleton />
             </div>
           ) : statementRows.length === 0 ? (
-            <p className="mt-3 text-base text-slate-500">{t.noChargesText}</p>
+            <p className="mt-3 text-[17px] md:text-base text-slate-500">{t.noChargesText}</p>
           ) : (
             <div className="mt-3 divide-y divide-slate-100">
               {statementRows.map((row) => {
@@ -458,7 +476,7 @@ export const StudentDetailScreen: React.FC<StudentDetailScreenProps> = ({
                           <div className="flex flex-wrap items-center gap-1.5">
                             <Receipt className="h-4 w-4 shrink-0 text-[#00A87E]" />
                             <span
-                              className={`text-base font-bold ${
+                              className={`text-[17px] md:text-base font-bold ${
                                 row.voided
                                   ? 'line-through text-slate-400'
                                   : 'text-slate-900 group-hover:text-[#008c69]'
@@ -468,17 +486,17 @@ export const StudentDetailScreen: React.FC<StudentDetailScreenProps> = ({
                             </span>
                             <SyncBadge hasPendingWrites={row.hasPendingWrites} lang={lang} />
                             {row.voided && (
-                              <span className="rounded-md bg-red-100 px-2 py-0.5 text-sm font-bold text-red-700">
+                              <span className="rounded-md bg-red-100 px-2 py-0.5 text-[14px] md:text-sm font-bold text-red-700">
                                 {t.cancelledLabel}
                               </span>
                             )}
                           </div>
-                          <p className="mt-0.5 text-sm text-slate-600 tabular-nums">
+                          <p className="mt-0.5 text-[15px] md:text-sm text-slate-600 tabular-nums">
                             {formatDateDDMMYYYY(row.date)}
                             {row.subtext ? ` · ${row.subtext}` : ''}
                           </p>
                           {row.voided && row.voidReason && (
-                            <p className="mt-0.5 text-sm text-red-600">
+                            <p className="mt-0.5 text-[15px] md:text-sm text-red-600">
                               {t.voidReasonLabel}: {row.voidReason}
                             </p>
                           )}
@@ -487,7 +505,7 @@ export const StudentDetailScreen: React.FC<StudentDetailScreenProps> = ({
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span
-                              className={`text-base font-semibold ${
+                              className={`text-[17px] md:text-base font-semibold ${
                                 row.voided ? 'line-through text-slate-400' : 'text-slate-900'
                               }`}
                             >
@@ -495,27 +513,32 @@ export const StudentDetailScreen: React.FC<StudentDetailScreenProps> = ({
                             </span>
                             <SyncBadge hasPendingWrites={row.hasPendingWrites} lang={lang} />
                             {row.voided && (
-                              <span className="rounded-md bg-red-100 px-2 py-0.5 text-sm font-bold text-red-700">
+                              <span className="rounded-md bg-red-100 px-2 py-0.5 text-[14px] md:text-sm font-bold text-red-700">
                                 {t.cancelledLabel}
                               </span>
                             )}
                           </div>
-                          <p className="mt-0.5 text-sm text-slate-500 tabular-nums">
+                          <p className="mt-0.5 text-[15px] md:text-sm text-slate-500 tabular-nums">
                             {formatDateDDMMYYYY(row.date)}
                             {row.subtext ? ` · ${row.subtext}` : ''}
                           </p>
+                          {row.voided && row.voidReason && (
+                            <p className="mt-0.5 text-[15px] md:text-sm text-red-600">
+                              {t.voidReasonLabel}: {row.voidReason}
+                            </p>
+                          )}
                         </div>
                       )}
 
                       <div className="shrink-0 text-right">
-                        <p className={`text-base font-bold tabular-nums ${amountColor}`}>
+                        <p className={`text-[17px] md:text-base font-bold tabular-nums ${amountColor}`}>
                           {amountDisplay}
                         </p>
                         <p>{renderRunningBalance(row.runningBalance)}</p>
                       </div>
                     </div>
 
-                    {isPayment && (
+                    {isPayment ? (
                       <div className="mt-2 flex items-center justify-end gap-2">
                         <button
                           type="button"
@@ -525,7 +548,7 @@ export const StudentDetailScreen: React.FC<StudentDetailScreenProps> = ({
                           }}
                           aria-label={t.shareWhatsAppButton}
                           title={t.shareWhatsAppButton}
-                          className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-[#008c69] hover:bg-emerald-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+                          className="inline-flex h-12 w-12 md:h-11 md:w-11 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-[#008c69] hover:bg-emerald-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
                         >
                           <MessageCircle className="h-5 w-5" />
                         </button>
@@ -537,13 +560,30 @@ export const StudentDetailScreen: React.FC<StudentDetailScreenProps> = ({
                               e.stopPropagation();
                               onVoidPayment(row.payment);
                             }}
-                            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-base font-semibold text-red-700 hover:bg-red-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+                            className="inline-flex min-h-[52px] md:min-h-[44px] items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-[17px] md:text-base font-semibold text-red-700 hover:bg-red-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
                           >
                             <Ban className="h-4 w-4" />
                             <span>{t.voidButton}</span>
                           </button>
                         )}
                       </div>
+                    ) : (
+                      role === 'admin' &&
+                      !row.voided && (
+                        <div className="mt-2 flex items-center justify-end">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onVoidCharge(row.charge);
+                            }}
+                            className="inline-flex min-h-[52px] md:min-h-[44px] items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-[17px] md:text-base font-semibold text-red-700 hover:bg-red-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+                          >
+                            <Ban className="h-4 w-4" />
+                            <span>{t.voidButton}</span>
+                          </button>
+                        </div>
+                      )
                     )}
                   </div>
                 );
