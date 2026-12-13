@@ -3,6 +3,7 @@ import {
   Building2,
   ChevronDown,
   ChevronRight,
+  DatabaseBackup,
   Eye,
   EyeOff,
   Globe,
@@ -15,16 +16,19 @@ import {
   RotateCcw,
   ShieldAlert,
   Trash2,
+  UserCheck,
   UserPlus,
   Users,
   X,
 } from 'lucide-react';
 import { ClearOfflineDataPage } from '../components/ClearOfflineDataPage';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { DataToolsSection, DataToolsSubView } from '../components/datatools/DataToolsSection';
 import { MessageTemplatesCard } from '../components/MessageTemplatesCard';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 import { RecalculateBalancesCard } from '../components/RecalculateBalancesCard';
 import { SyncBadge } from '../components/SyncBadge';
+import { TeachersSettingsSection } from '../components/TeachersSettingsSection';
 import {
   createClass,
   createUserAccount,
@@ -37,13 +41,25 @@ import {
 } from '../data/ops';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { formatRupees, getFriendlyErrorMessage, translations } from '../i18n/translations';
-import { AppConfigDoc, ClassDoc, Language, PaymentDoc, StudentDoc, UserDoc } from '../types';
+import {
+  AppConfigDoc,
+  ChargeDoc,
+  ClassDoc,
+  ClassLogDoc,
+  Language,
+  PaymentDoc,
+  StudentDoc,
+  TeacherDoc,
+  UserDoc,
+} from '../types';
 
 type SettingsSection =
   | 'institute'
   | 'classes'
+  | 'teachers'
   | 'users'
   | 'templates'
+  | 'dataTools'
   | 'language'
   | 'advanced';
 
@@ -54,10 +70,15 @@ interface SettingsScreenProps {
   appConfig: AppConfigDoc | null;
   classes: ClassDoc[];
   students: StudentDoc[];
+  charges: ChargeDoc[];
   payments: PaymentDoc[];
+  teachers: TeacherDoc[];
+  classLogs: ClassLogDoc[];
   users: UserDoc[];
   pendingCount: number;
   lastSyncedAt: string | null;
+  requestedDataTool?: DataToolsSubView | null;
+  onClearRequestedDataTool?: () => void;
   onSyncNow: () => Promise<void>;
   onClearData: () => Promise<void>;
   onLogout: () => Promise<void>;
@@ -70,10 +91,15 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   appConfig,
   classes,
   students,
+  charges,
   payments,
+  teachers,
+  classLogs,
   users,
   pendingCount,
   lastSyncedAt,
+  requestedDataTool,
+  onClearRequestedDataTool,
   onSyncNow,
   onClearData,
   onLogout,
@@ -83,8 +109,14 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const isOnline = useOnlineStatus();
 
   const [desktopSection, setDesktopSection] = useState<SettingsSection>(
-    isAdmin ? 'institute' : 'language'
+    isAdmin ? (requestedDataTool ? 'dataTools' : 'institute') : 'language'
   );
+
+  useEffect(() => {
+    if (isAdmin && requestedDataTool) {
+      setDesktopSection('dataTools');
+    }
+  }, [isAdmin, requestedDataTool]);
 
   // Institute profile
   const [instName, setInstName] = useState(appConfig?.instituteName || '');
@@ -418,6 +450,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           icon: <GraduationCap className="h-5 w-5 shrink-0" />,
         },
         {
+          key: 'teachers',
+          label: t.teachersSectionTitle,
+          icon: <UserCheck className="h-5 w-5 shrink-0" />,
+        },
+        {
           key: 'users',
           label: t.usersManagementTitle,
           icon: <Users className="h-5 w-5 shrink-0" />,
@@ -426,6 +463,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           key: 'templates',
           label: t.messageTemplatesTitle,
           icon: <MessageSquareText className="h-5 w-5 shrink-0" />,
+        },
+        {
+          key: 'dataTools',
+          label: t.dataToolsTitle,
+          icon: <DatabaseBackup className="h-5 w-5 shrink-0" />,
         },
         {
           key: 'language',
@@ -825,6 +867,18 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             </section>
           )}
 
+          {/* Teachers Management & Pay Setup (Admin only) */}
+          {isAdmin && (
+            <TeachersSettingsSection
+              lang={lang}
+              role={currentUser.role}
+              uid={currentUser.id}
+              teachers={teachers}
+              users={users}
+              visibilityClassName={desktopSection === 'teachers' ? 'block' : 'block lg:hidden'}
+            />
+          )}
+
           {/* Message Templates (Admin only) */}
           {isAdmin && (
             <MessageTemplatesCard
@@ -837,6 +891,25 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               classes={classes}
               users={users}
               visibilityClassName={desktopSection === 'templates' ? 'block' : 'block lg:hidden'}
+            />
+          )}
+
+          {/* Data Tools (Admin only) */}
+          {isAdmin && (
+            <DataToolsSection
+              lang={lang}
+              role={currentUser.role}
+              uid={currentUser.id}
+              appConfig={appConfig}
+              classes={classes}
+              students={students}
+              charges={charges}
+              payments={payments}
+              teachers={teachers}
+              classLogs={classLogs}
+              initialSubView={requestedDataTool ?? undefined}
+              onSubViewChanged={onClearRequestedDataTool}
+              visibilityClassName={desktopSection === 'dataTools' ? 'block' : 'block lg:hidden'}
             />
           )}
 

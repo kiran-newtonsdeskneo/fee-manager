@@ -421,6 +421,226 @@ export const translations = {
     shareSummaryWhatsAppButton: 'WhatsApp-এ সারসংক্ষেপ শেয়ার',
     whatsappReminderEditorTitle: 'WhatsApp রিমাইন্ডার সম্পাদনা',
     whatsappSummaryEditorTitle: 'WhatsApp বিবরণী সারসংক্ষেপ',
+
+    // Data Tools (Admin only)
+    dataToolsTitle: 'ডেটা টুলস',
+    dataToolsSubtitle: 'CSV আমদানি, রিপোর্ট এক্সপোর্ট, JSON ব্যাকআপ এবং রিস্টোর (শুধুমাত্র অ্যাডমিন)।',
+    dataToolImportTitle: 'ছাত্রছাত্রী আমদানি (CSV)',
+    dataToolImportDesc: 'CSV ফাইল থেকে একবারে ছাত্রছাত্রী যোগ করুন।',
+    dataToolImportHistoryTitle: 'আমদানির ইতিহাস',
+    dataToolImportHistoryDesc: 'আগের CSV আমদানিগুলো দেখুন ও প্রয়োজনে বাতিল (Undo) করুন।',
+    dataToolExportTitle: 'এক্সপোর্ট (CSV / Excel)',
+    dataToolExportDesc: 'ছাত্রছাত্রী, বকেয়া, পেমেন্ট ও চার্জ অফলাইনে ডাউনলোড করুন।',
+    dataToolBackupTitle: 'ব্যাকআপ (JSON)',
+    dataToolBackupDesc: 'সার্ভার থেকে পুরো ডেটাবেসের নিরাপদ ব্যাকআপ ডাউনলোড করুন।',
+    dataToolRestoreTitle: 'রিস্টোর (JSON)',
+    dataToolRestoreDesc: 'ব্যাকআপ ফাইল থেকে হারিয়ে যাওয়া রেকর্ডগুলো নিরাপদে ফিরিয়ে আনুন।',
+    lastBackupLabel: 'শেষ ব্যাকআপ',
+    neverBackedUpLabel: 'কখনো ব্যাকআপ নেওয়া হয়নি',
+    homeBackupReminderText: 'শেষ ব্যাকআপ অনেক পুরোনো। একটি নতুন ব্যাকআপ তৈরি করুন।',
+    homeBackupReminderButton: 'ব্যাকআপ নিন',
+
+    // CSV Import
+    downloadTemplateButton: 'টেমপ্লেট ডাউনলোড (students-template.csv)',
+    chooseCsvFileLabel: 'CSV ফাইল নির্বাচন করুন (.csv, সর্বোচ্চ ২,০০০ সারি)',
+    autoCreateClassesLabel: 'না থাকা ক্লাস স্বয়ংক্রিয়ভাবে তৈরি করুন',
+    autoCreateClassesHint:
+      'চালু থাকলে অজানা ক্লাসের নামের জন্য ওই ক্লাসের প্রথম সারির মাসিক ফি নিয়ে নতুন ক্লাস তৈরি হবে।',
+    importDuplicatesAnywayLabel: 'ডুপ্লিকেট সতর্কতা থাকা ছাত্রছাত্রীকেও তাও আমদানি করুন',
+    importStep1Title: 'ধাপ ১: ফাইল নির্বাচন করুন',
+    importStep2Title: 'ধাপ ২: পূর্বাবলোকন ও যাচাই',
+    importSummaryTotal: 'মোট সারি',
+    importSummaryValid: 'বৈধ',
+    importSummaryErrors: 'ত্রুটি',
+    importSummaryWarnings: 'সতর্কতা (ডুপ্লিকেট)',
+    importSummaryOpeningDues: 'মোট শুরুর বকেয়া',
+    importSummaryWillImport: 'আমদানি হবে',
+    downloadErrorsCsvButton: 'errors.csv ডাউনলোড করুন',
+    importPreviewFirst50Note: 'প্রিভিউ টেবিলে প্রথম ৫০টি সারি দেখানো হচ্ছে (মোট {total}টি)।',
+    importAutoCreateSummaryNote: 'নতুন ক্লাস তৈরি হবে: {classes}',
+    importStartButton: '{count} জন ছাত্রছাত্রী আমদানি করুন',
+    importConfirmTitle: 'CSV আমদানি নিশ্চিত করুন',
+    importConfirmDesc:
+      '{count} জন ছাত্রছাত্রী আমদানি হবে (মোট শুরুর বকেয়া {amount})। এগোতে চান?',
+    importProgressLabel: '{total}টি গ্রুপের মধ্যে {current}টি সংরক্ষণ হচ্ছে...',
+    importSuccessTitle: 'আমদানি সম্পন্ন হয়েছে',
+    importSuccessDesc: 'ব্যাচ {id}: {count} জন ছাত্রছাত্রী সফলভাবে যোগ হয়েছে।',
+    importPartialTitle: 'আমদানি আংশিক সম্পন্ন হয়েছে',
+    importPartialDesc:
+      'ব্যাচ {id}: {total}টি গ্রুপের মধ্যে {succeeded}টি সংরক্ষিত হয়েছে এবং গ্রুপ #{failed}-এ থেমেছে। সার্ভার থেকে তথ্য মিলিয়ে একই ফাইল আবার চালালে ডুপ্লিকেট তৈরি হবে না।',
+    openImportHistoryButton: 'আমদানির ইতিহাস খুলুন',
+    chooseAnotherFileButton: 'অন্য ফাইল বাছুন',
+    importStatusOk: 'সঠিক',
+    importStatusWarning: 'সতর্কতা',
+    importStatusError: 'ত্রুটি',
+    importErrCsvOnly: 'শুধুমাত্র .csv ফাইল নির্বাচন করুন।',
+    importErrTooManyRows: 'সর্বোচ্চ ২,০০০ সারি অনুমোদিত। ফাইলটি ছোট করে আবার চেষ্টা করুন।',
+    importErrEmptyFile: 'CSV ফাইলে কোনো ডেটা সারি পাওয়া যায়নি।',
+    importReasonMissingName: 'নাম খালি রাখা যাবে না',
+    importReasonNameTooLong: 'নাম ১২০ অক্ষরের বেশি হতে পারবে না',
+    importReasonMissingClass: 'ক্লাসের নাম খালি',
+    importReasonClassNotFound: 'এই নামে কোনো সক্রিয় ক্লাস নেই',
+    importReasonMissingRoll: 'রোল নম্বর খালি',
+    importReasonDuplicateRollFile: 'ফাইলের ভেতরেই এই ক্লাসে রোল নম্বর পুনরাবৃত্তি হয়েছে',
+    importReasonDuplicateRollClass: 'এই ক্লাসে এই রোল নম্বর আগেই আছে',
+    importReasonInvalidPhone: 'ফোন নম্বরে ১০ থেকে ১৩টি অঙ্ক থাকতে হবে',
+    importReasonInvalidFee: 'মাসিক ফি ০ বা তার বেশি পূর্ণ সংখ্যা হতে হবে',
+    importReasonInvalidDate: 'তারিখ YYYY-MM-DD বা DD-MM-YYYY ফরম্যাটে হতে হবে',
+    importReasonInvalidOpeningDues: 'শুরুর বকেয়া ০ বা তার বেশি পূর্ণ সংখ্যা হতে হবে',
+    importReasonDuplicateStudent: 'একই নাম, ফোন ও ক্লাসের ছাত্রছাত্রী ইতিমধ্যেই আছে',
+
+    // Import History & Undo
+    importBatchIdLabel: 'ব্যাচ আইডি',
+    importFileNameLabel: 'ফাইল',
+    importCountLabel: 'আমদানি',
+    importStatusRunning: 'চলছে',
+    importStatusPartial: 'আংশিক',
+    importStatusDone: 'সম্পন্ন',
+    importStatusUndone: 'বাতিল (Undone)',
+    noImportHistoryText: 'এখনো কোনো CSV আমদানি করা হয়নি।',
+    undoImportButton: 'আমদানি বাতিল (Undo)',
+    undoImportTitle: 'আমদানি বাতিল করবেন?',
+    undoImportDesc:
+      'ব্যাচ {id} ({file})-এর ছাত্রছাত্রীদের নিষ্ক্রিয় করা হবে এবং তাদের শুরুর বকেয়া চার্জ বাতিল হবে। যাদের ইতিমধ্যে সক্রিয় পেমেন্ট আছে, তাদের বাদ দেওয়া হবে।',
+    undoImportTypeConfirmLabel: 'নিশ্চিত করতে UNDO লিখুন',
+    undoImportProgressLabel: '{total}টি গ্রুপের মধ্যে {current}টি বাতিল হচ্ছে...',
+    undoImportDoneMsg: 'মোট {count} জন ছাত্রছাত্রীর আমদানি বাতিল করা হয়েছে।',
+    undoImportBlockedAllMsg:
+      'সব ছাত্রছাত্রীর ইতিমধ্যে পেমেন্ট থাকায় কোনোটিই স্বয়ংক্রিয়ভাবে বাতিল করা যায়নি।',
+    undoSkippedPaymentsHeading: 'বাদ পড়া (পেমেন্ট আছে — হাতে সমাধান করুন):',
+    undoSkippedReasonTag: 'বাদ: পেমেন্ট রয়েছে',
+
+    // Export
+    exportDataTypeLabel: 'কী ধরনের ডেটা এক্সপোর্ট করবেন',
+    exportTypeStudents: 'ছাত্রছাত্রী তালিকা',
+    exportTypeDues: 'বকেয়া রিপোর্ট (ক্লাস ও ছাত্রছাত্রী)',
+    exportTypePayments: 'পেমেন্ট তালিকা',
+    exportTypeCharges: 'চার্জ তালিকা',
+    exportFromDateLabel: 'শুরুর তারিখ (paidOn)',
+    exportToDateLabel: 'শেষের তারিখ (paidOn)',
+    exportClassOptionalLabel: 'ক্লাস (ঐচ্ছিক)',
+    exportDownloadCsvButton: 'CSV ডাউনলোড',
+    exportDownloadExcelButton: 'Excel (.xlsx) ডাউনলোড',
+    exportShareFileButton: 'ফাইল শেয়ার করুন',
+    exportPreparingLabel: 'ফাইল তৈরি হচ্ছে...',
+    exportSuccessMsg: 'ফাইল ডাউনলোড প্রস্তুত হয়েছে: {file}',
+    exportMobileHintMsg:
+      'মোবাইল ব্রাউজার ডাউনলোড আটকালে নিচের "ফাইল শেয়ার করুন" বোতামটি ব্যবহার করুন।',
+    exportNoRowsNote: 'বর্তমান ফিল্টারে কোনো তথ্য নেই (ফাঁকা হেডার সহ ফাইল তৈরি হবে)।',
+
+    // Backup
+    createBackupButton: 'ব্যাকআপ তৈরি করুন',
+    backupPrivacyTip:
+      'টিপস: ব্যাকআপ ফাইলটি Google Drive-এ সংরক্ষণ করুন অথবা WhatsApp-এ নিজেকে পাঠিয়ে রাখুন। এই ফাইলে ছাত্রছাত্রীদের ফোন নম্বর রয়েছে — এটি ব্যক্তিগত ও গোপন রাখুন।',
+    backupProgressLabel: 'সার্ভার থেকে পড়া হচ্ছে: {collection} ({current}/{total})',
+    backupCompletedMsg: 'ব্যাকআপ সংরক্ষিত হয়েছে: {file} (মোট {count}টি রেকর্ড)।',
+
+    // Restore
+    chooseBackupFileLabel: 'JSON ব্যাকআপ ফাইল নির্বাচন করুন (সর্বোচ্চ ২৫ MB)',
+    restoreScanningLabel: 'সার্ভারের সাথে তুলনা করা হচ্ছে: {collection} ({current}/{total})',
+    restoreOnlyModeNote:
+      'শুধুমাত্র অনুপস্থিত রেকর্ড ফিরিয়ে আনা হবে: সার্ভারে আগে থেকেই থাকা কোনো রেকর্ড বদলানো বা মুছে ফেলা হবে না।',
+    restoreSkippedCollectionsNote:
+      'নিরাপত্তার কারণে users, auditLogs এবং settings রিস্টোর করা হয় না (শিক্ষক ও ব্যবহারকারীর অ্যাকাউন্ট এবং uid সংযোগ Firebase Authentication-এ আলাদাভাবে তৈরি করতে হয়; বর্তমান সেটিংস অপরিবর্তিত থাকে)।',
+    restorePreviewHeading: 'রিস্টোর পূর্বাবলোকন',
+    restoreColCollection: 'সংগ্রহ (Collection)',
+    restoreColInBackup: 'ব্যাকআপে',
+    restoreColAlreadyExist: 'আগেই আছে',
+    restoreColWillCreate: 'তৈরি হবে',
+    restoreNothingToCreate: 'ব্যাকআপের সব রেকর্ড সার্ভারে আগে থেকেই রয়েছে। তৈরি করার মতো নতুন কিছু নেই।',
+    restoreTypeConfirmLabel: 'নিশ্চিত করতে RESTORE লিখুন',
+    restoreStartButton: '{count}টি অনুপস্থিত রেকর্ড রিস্টোর করুন',
+    restoreProgressLabel: '{collection} সংরক্ষণ হচ্ছে (গ্রুপ {current}/{total})...',
+    restoreSummaryHeading: 'রিস্টোর সারসংক্ষেপ',
+    restoreSummaryCreated: 'মোট {count}টি অনুপস্থিত রেকর্ড তৈরি হয়েছে (ব্যর্থ গ্রুপ: {failed})।',
+    restoreRecalcRunningNote: 'বকেয়া যাচাই করা হচ্ছে...',
+    restoreRecalcDoneNote: 'রিস্টোর পরবর্তী বকেয়া যাচাই সম্পন্ন হয়েছে। নিচে কোনো পার্থক্য থাকলে ঠিক করুন।',
+    restoreErrTooLarge: 'ফাইল ২৫ MB-এর বেশি হতে পারবে না।',
+    restoreErrInvalidFile: 'এটি বৈধ Fee Manager (Data Contract 1) ব্যাকআপ ফাইল নয়।',
+
+    // Teachers & Pay Setup (Settings > Teachers)
+    teachersSectionTitle: 'শিক্ষকবৃন্দ',
+    teachersSectionSubtitle: 'শিক্ষকদের প্রোফাইল, লগইন সংযোগ এবং বেতন কাঠামো পরিচালনা করুন।',
+    addTeacherProfileButton: 'শিক্ষক যোগ করুন',
+    editTeacherProfileTitle: 'শিক্ষকের তথ্য সম্পাদনা',
+    linkExistingTeachersButton: 'বিদ্যমান শিক্ষক অ্যাকাউন্ট লিংক করুন',
+    linkExistingDoneMsg: '{count}টি শিক্ষক অ্যাকাউন্টের জন্য প্রোফাইল তৈরি ও লিংক করা হয়েছে।',
+    linkExistingNoneMsg: 'সব শিক্ষক লগইন অ্যাকাউন্ট আগেই প্রোফাইলের সাথে লিংক করা আছে।',
+    teacherLinkedLoginLabel: 'লিংক করা লগইন অ্যাকাউন্ট',
+    noLinkedLoginOption: 'কোনোটিই নয় (অ্যাডমিন লগ লিখবেন)',
+    noLoginLinkedBadge: 'লগইন লিংক নেই',
+    payModeLabel: 'বেতনের ধরন',
+    payModePerClass: 'প্রতি ক্লাস/পিরিয়ড',
+    payModeMonthly: 'মাসিক নির্দিষ্ট বেতন',
+    payModeBoth: 'মাসিক + প্রতি ক্লাস',
+    ratePerClassLabel: 'প্রতি ক্লাস/পিরিয়ড হার (₹)',
+    monthlySalaryLabel: 'মাসিক বেতন (₹)',
+    noTeachersText: 'এখনো কোনো শিক্ষকের প্রোফাইল যোগ করা হয়নি।',
+    deactivateTeacherTitle: 'শিক্ষককে নিষ্ক্রিয় করবেন?',
+    deactivateTeacherDesc: 'নিষ্ক্রিয় করলে পুরনো রেকর্ড থাকবে, কিন্তু নতুন ক্লাস লগে এই শিক্ষককে দেখাবে না।',
+
+    // Class Logs (Teacher Diary) & Reports
+    logTodaysClassButton: 'আজকের ক্লাস লগ করুন',
+    reportsClassLogTitle: 'ক্লাস লগ',
+    reportsClassLogDesc: 'তারিখ, ক্লাস, বিষয় ও পিরিয়ড অনুযায়ী পড়ানোর লগ লিখুন।',
+    reportsMyLogsTitle: 'আমার লগ (ডায়েরি)',
+    reportsMyLogsDesc: 'মাস অনুযায়ী আপনার ক্লাস লগ, মোট দিন ও পিরিয়ড দেখুন ও প্রিন্ট করুন।',
+    reportsClassLogsAdminTitle: 'ক্লাস লগ তালিকা',
+    reportsClassLogsAdminDesc: 'মাস, শিক্ষক ও ক্লাস অনুযায়ী সব লগ দেখুন, প্রিন্ট বা বাতিল করুন।',
+    reportsTeacherSummaryTitle: 'শিক্ষক সারসংক্ষেপ',
+    reportsTeacherSummaryDesc: 'প্রতি শিক্ষকের পড়ানোর দিন, পিরিয়ড ও প্রদেয় বেতনের হিসাব দেখুন।',
+    reportsClassShareTitle: 'ক্লাস শেয়ার রিপোর্ট',
+    reportsClassShareDesc: 'প্রতিটি ক্লাসে কোন শিক্ষক কত শতাংশ পিরিয়ড নিয়েছেন তা দেখুন।',
+    reportsGenerateSalaryTitle: 'শিক্ষকদের বেতন তৈরি করুন',
+    reportsGenerateSalaryDesc: 'ক্লাস লগের পিরিয়ড ও বেতন কাঠামো অনুযায়ী মাসিক বেতন হিসাব ও সংরক্ষণ করুন।',
+    logDateLabel: 'তারিখ',
+    logTeacherLabel: 'শিক্ষক',
+    logSubjectLabel: 'বিষয় (ঐচ্ছিক)',
+    logSubjectPlaceholder: 'যেমন: গণিত, বিজ্ঞান',
+    logPeriodsLabel: 'পিরিয়ড সংখ্যা',
+    saveClassLogButton: 'ক্লাস লগ সংরক্ষণ করুন',
+    classLogSavedToast: 'ক্লাস লগ সংরক্ষিত হয়েছে।',
+    logAnotherButton: 'আরেকটি লগ লিখুন',
+    duplicateLogWarningTitle: 'আজ এই ক্লাসে আগেই লগ করা আছে',
+    duplicateLogWarningDesc: 'আজকের জন্য এই ক্লাসে আগেই লগ করা হয়েছে। আরেকটি পিরিয়ড যোগ করবেন?',
+    duplicateLogAddButton: 'যোগ করুন',
+    lockedLogMonthTeacherErr: '{month} পর্যন্ত মাস লক করা আছে। এই তারিখে লগ লেখা যাবে না।',
+    lockedLogOverrideTitle: 'লক করা মাসের সতর্কতা',
+    lockedLogOverrideDesc:
+      '{month} পর্যন্ত মাস লক করা আছে। অ্যাডমিন হিসেবে আপনি কি অনুমোদন করে এই ক্লাস লগ সংরক্ষণ করতে চান?',
+    classMonthSkippedErr: 'এই ক্লাসটি {month} মাসের জন্য স্কিপ করা আছে। ক্লাস লগ যোগ করা যাবে না।',
+    errFutureLogDate: 'ভবিষ্যতের তারিখে ক্লাস লগ করা যাবে না।',
+    errTeacherOldLogDate: 'শিক্ষকরা আজ অথবা সর্বোচ্চ ৭ দিন আগের তারিখ পর্যন্ত লগ লিখতে পারবেন।',
+    errInvalidPeriods: 'পিরিয়ড সংখ্যা ১ থেকে ৫-এর মধ্যে পূর্ণ সংখ্যা হতে হবে।',
+    errNoTeacherProfile: 'আপনার প্রোফাইল এখনো সেট করা হয়নি। অ্যাডমিনের সাথে যোগাযোগ করুন।',
+    errNoActiveTeachers: 'কোনো সক্রিয় শিক্ষক প্রোফাইল নেই। আগে Settings > শিক্ষকবৃন্দ থেকে যোগ করুন।',
+    voidClassLogTitle: 'ক্লাস লগ বাতিল (Void) করবেন?',
+    voidClassLogDesc: 'ক্লাস লগ {id} ({date}) বাতিল করলে এটি পিরিয়ড গণনা থেকে বাদ যাবে। নিশ্চিত তো?',
+    errAlreadyVoidedLog: 'এই ক্লাস লগটি ইতিমধ্যেই বাতিল করা হয়েছে।',
+    errVoidLogReasonRequired: 'ক্লাস লগ বাতিল করার কারণ লিখুন।',
+    allTeachersFilter: 'সব শিক্ষক',
+    daysTaughtLabel: 'পড়ানোর দিন',
+    totalPeriodsLabel: 'মোট পিরিয়ড',
+    perClassCountHeading: 'ক্লাস অনুযায়ী পিরিয়ড',
+    payablePreviewLabel: 'প্রদেয় বেতন (পূর্বাবলোকন)',
+    printDiaryButton: 'মাসিক ডায়েরি প্রিন্ট / PDF (A4)',
+    teacherDiaryPrintTitle: 'শিক্ষকের মাসিক ক্লাস ডায়েরি',
+    noLogsFoundText: 'এই ফিল্টারে কোনো ক্লাস লগ পাওয়া যায়নি।',
+    noLogsShort: 'কোনো লগ নেই',
+    sharePercentColumn: 'শেয়ার (%)',
+    periodsColumn: 'পিরিয়ড',
+    subjectColumn: 'বিষয়',
+    teacherColumn: 'শিক্ষক',
+    noteColumn: 'নোট',
+    fromNLogsLink: '{count}টি লগ থেকে',
+    skippedClassTag: 'স্কিপড ক্লাস',
+    salaryPerClassPeriodsLabel: 'পিরিয়ড (স্কিপড বাদে)',
+    salaryPayableAmountLabel: 'মোট প্রদেয় বেতন',
+    salaryGeneratedBadge: 'তৈরি সম্পন্ন',
+    generateSelectedSalariesButton: '{count} জন শিক্ষকের বেতন সংরক্ষণ করুন',
+    salaryGeneratedSuccessToast: '{count} জন শিক্ষকের বেতন সংরক্ষিত হয়েছে।',
+    noPendingSalariesNote: 'এই মাসে নতুন বেতন তৈরি করার মতো কোনো সক্রিয় শিক্ষক বাকি নেই।',
+    exportTypeClassLogs: 'ক্লাস লগ (Teacher Diary)',
   },
   en: {
     appName: 'Fee Manager',
@@ -842,6 +1062,227 @@ export const translations = {
     shareSummaryWhatsAppButton: 'Share summary on WhatsApp',
     whatsappReminderEditorTitle: 'Edit WhatsApp reminder',
     whatsappSummaryEditorTitle: 'Edit WhatsApp summary',
+
+    // Data Tools (Admin only)
+    dataToolsTitle: 'Data tools',
+    dataToolsSubtitle: 'CSV import, CSV/Excel export, JSON backup and restore (admin only).',
+    dataToolImportTitle: 'Import students',
+    dataToolImportDesc: 'Bulk add students from a CSV file with validation.',
+    dataToolImportHistoryTitle: 'Import history',
+    dataToolImportHistoryDesc: 'View past CSV imports and undo a batch if needed.',
+    dataToolExportTitle: 'Export',
+    dataToolExportDesc: 'Download Students, Dues, Payments and Charges offline as CSV or Excel.',
+    dataToolBackupTitle: 'Backup',
+    dataToolBackupDesc: 'Download a full JSON backup directly from the server.',
+    dataToolRestoreTitle: 'Restore',
+    dataToolRestoreDesc: 'Safely restore missing records from a JSON backup file.',
+    lastBackupLabel: 'Last backup',
+    neverBackedUpLabel: 'Never backed up',
+    homeBackupReminderText: 'Last backup is old. Create a backup.',
+    homeBackupReminderButton: 'Create a backup',
+
+    // CSV Import
+    downloadTemplateButton: 'Download template (students-template.csv)',
+    chooseCsvFileLabel: 'Choose CSV file (.csv, max 2,000 rows)',
+    autoCreateClassesLabel: 'Create missing classes automatically',
+    autoCreateClassesHint:
+      'If enabled, new classes are created using defaultMonthlyFee from the first row of that class.',
+    importDuplicatesAnywayLabel: 'Import anyway (include duplicate warnings)',
+    importStep1Title: 'Step 1: Choose file',
+    importStep2Title: 'Step 2: Preview & validate',
+    importSummaryTotal: 'Total rows',
+    importSummaryValid: 'Valid',
+    importSummaryErrors: 'Errors',
+    importSummaryWarnings: 'Warnings (duplicates)',
+    importSummaryOpeningDues: 'Total opening dues',
+    importSummaryWillImport: 'Will import',
+    downloadErrorsCsvButton: 'Download errors.csv',
+    importPreviewFirst50Note: 'Showing the first 50 rows of {total} total rows.',
+    importAutoCreateSummaryNote: 'Missing classes that will be created: {classes}',
+    importStartButton: 'Import {count} students',
+    importConfirmTitle: 'Confirm CSV import',
+    importConfirmDesc:
+      'Import {count} student(s) with total opening dues of {amount}? Continue?',
+    importProgressLabel: 'Saving {current} of {total}...',
+    importSuccessTitle: 'Import complete',
+    importSuccessDesc: 'Batch {id}: {count} student(s) imported successfully.',
+    importPartialTitle: 'Import partially saved',
+    importPartialDesc:
+      'Batch {id}: {succeeded} of {total} chunk(s) saved before failing at chunk #{failed}. Re-running the same file skips already saved students safely.',
+    openImportHistoryButton: 'Open Import history',
+    chooseAnotherFileButton: 'Choose another file',
+    importStatusOk: 'OK',
+    importStatusWarning: 'Warning',
+    importStatusError: 'Error',
+    importErrCsvOnly: 'Please select a .csv file.',
+    importErrTooManyRows: 'Maximum 2,000 rows allowed per CSV import.',
+    importErrEmptyFile: 'No data rows found in the CSV file.',
+    importReasonMissingName: 'Name is required',
+    importReasonNameTooLong: 'Name cannot exceed 120 characters',
+    importReasonMissingClass: 'Class name is required',
+    importReasonClassNotFound: 'No active class matches this name',
+    importReasonMissingRoll: 'Roll number is required',
+    importReasonDuplicateRollFile: 'Duplicate roll within this class in the CSV file',
+    importReasonDuplicateRollClass: 'Roll already exists in this class',
+    importReasonInvalidPhone: 'Phone must have 10 to 13 digits',
+    importReasonInvalidFee: 'Monthly fee must be a whole integer >= 0',
+    importReasonInvalidDate: 'Date must be YYYY-MM-DD or DD-MM-YYYY',
+    importReasonInvalidOpeningDues: 'Opening dues must be a whole integer >= 0',
+    importReasonDuplicateStudent: 'Student with same name, phone and class already exists',
+
+    // Import History & Undo
+    importBatchIdLabel: 'Batch ID',
+    importFileNameLabel: 'File',
+    importCountLabel: 'Imported',
+    importStatusRunning: 'Running',
+    importStatusPartial: 'Partial',
+    importStatusDone: 'Done',
+    importStatusUndone: 'Undone',
+    noImportHistoryText: 'No CSV imports recorded yet.',
+    undoImportButton: 'Undo import',
+    undoImportTitle: 'Undo import?',
+    undoImportDesc:
+      'This deactivates imported students in batch {id} ({file}) and voids their opening dues charges. Students who already have non-voided payments are skipped.',
+    undoImportTypeConfirmLabel: 'Type UNDO to confirm',
+    undoImportProgressLabel: 'Undoing {current} of {total}...',
+    undoImportDoneMsg: 'Undid import for {count} student(s).',
+    undoImportBlockedAllMsg:
+      'All students in this batch already have payments, so none could be undone automatically.',
+    undoSkippedPaymentsHeading: 'Skipped (has payments — handle manually):',
+    undoSkippedReasonTag: 'skipped: has payments',
+
+    // Export
+    exportDataTypeLabel: 'Choose data to export',
+    exportTypeStudents: 'Students',
+    exportTypeDues: 'Dues report (per class & per student)',
+    exportTypePayments: 'Payments',
+    exportTypeCharges: 'Charges',
+    exportFromDateLabel: 'From date (paidOn)',
+    exportToDateLabel: 'To date (paidOn)',
+    exportClassOptionalLabel: 'Class (optional)',
+    exportDownloadCsvButton: 'Download CSV',
+    exportDownloadExcelButton: 'Download Excel (.xlsx)',
+    exportShareFileButton: 'Share file',
+    exportPreparingLabel: 'Preparing file...',
+    exportSuccessMsg: 'Download ready: {file}',
+    exportMobileHintMsg:
+      'If your mobile browser blocked the download, tap "Share file" below to save or send it.',
+    exportNoRowsNote: 'No matching records for this filter (the file will contain headers only).',
+
+    // Backup
+    createBackupButton: 'Create backup',
+    backupPrivacyTip:
+      'Tip: Save the backup file to Google Drive or send it to yourself on WhatsApp. This file contains student phone numbers — keep it private.',
+    backupProgressLabel: 'Reading from server: {collection} ({current}/{total})',
+    backupCompletedMsg: 'Backup downloaded: {file} ({count} total records).',
+
+    // Restore
+    chooseBackupFileLabel: 'Choose JSON backup file (max 25 MB)',
+    restoreScanningLabel: 'Checking server records: {collection} ({current}/{total})',
+    restoreOnlyModeNote:
+      'Mode: Restore missing records only. Existing server documents are never overwritten or deleted.',
+    restoreSkippedCollectionsNote:
+      'Skipped: users, auditLogs, and settings. Accounts must be created in Firebase Authentication (teachers and users uid links are not recreated), and current settings are preserved.',
+    restorePreviewHeading: 'Restore preview',
+    restoreColCollection: 'Collection',
+    restoreColInBackup: 'In backup',
+    restoreColAlreadyExist: 'Already exist',
+    restoreColWillCreate: 'Will be created',
+    restoreNothingToCreate: 'All records from this backup already exist on the server.',
+    restoreTypeConfirmLabel: 'Type RESTORE to confirm',
+    restoreStartButton: 'Restore {count} missing records',
+    restoreProgressLabel: 'Restoring {collection} (chunk {current}/{total})...',
+    restoreSummaryHeading: 'Restore summary',
+    restoreSummaryCreated: 'Created {count} missing record(s) (failed chunks: {failed}).',
+    restoreRecalcRunningNote: 'Checking balances against restored records...',
+    restoreRecalcDoneNote: 'Post-restore balance check finished. Review any differences below.',
+    restoreErrTooLarge: 'Backup file cannot exceed 25 MB.',
+    restoreErrInvalidFile: 'Invalid backup file. Must be a Fee Manager Data Contract v1 backup.',
+
+    // Teachers & Pay Setup (Settings > Teachers)
+    teachersSectionTitle: 'Teachers',
+    teachersSectionSubtitle: 'Manage teacher profiles, login account links, and pay setup.',
+    addTeacherProfileButton: 'Add teacher',
+    editTeacherProfileTitle: 'Edit teacher profile',
+    linkExistingTeachersButton: 'Link existing teacher accounts',
+    linkExistingDoneMsg: 'Created and linked profiles for {count} teacher account(s).',
+    linkExistingNoneMsg: 'All teacher login accounts already have matching teacher profiles.',
+    teacherLinkedLoginLabel: 'Link to login account',
+    noLinkedLoginOption: 'None (admin writes logs for this teacher)',
+    noLoginLinkedBadge: 'No login linked',
+    payModeLabel: 'Pay mode',
+    payModePerClass: 'Per class / period',
+    payModeMonthly: 'Monthly fixed salary',
+    payModeBoth: 'Monthly + Per class',
+    ratePerClassLabel: 'Rate per class (₹)',
+    monthlySalaryLabel: 'Monthly salary (₹)',
+    noTeachersText: 'No teacher profiles added yet.',
+    deactivateTeacherTitle: 'Deactivate teacher?',
+    deactivateTeacherDesc:
+      'Existing logs remain intact, but this teacher will be hidden from new class log entry.',
+
+    // Class Logs (Teacher Diary) & Reports
+    logTodaysClassButton: "Log today's class",
+    reportsClassLogTitle: 'Class log',
+    reportsClassLogDesc: 'Record classes taught by date, class, subject, and periods.',
+    reportsMyLogsTitle: 'My logs',
+    reportsMyLogsDesc: 'View monthly logs, days taught, total periods, and print A4 diary.',
+    reportsClassLogsAdminTitle: 'Class logs',
+    reportsClassLogsAdminDesc: 'Filter logs by month, teacher, and class; void or print diary.',
+    reportsTeacherSummaryTitle: 'Teacher summary',
+    reportsTeacherSummaryDesc: 'Monthly days taught, periods per class, and payable preview.',
+    reportsClassShareTitle: 'Class share',
+    reportsClassShareDesc: "See each teacher's periods and percentage share per class.",
+    reportsGenerateSalaryTitle: 'Generate teacher salary',
+    reportsGenerateSalaryDesc: 'Compute monthly salary from non-voided class log periods.',
+    logDateLabel: 'Date',
+    logTeacherLabel: 'Teacher',
+    logSubjectLabel: 'Subject (optional)',
+    logSubjectPlaceholder: 'e.g. Mathematics, Physics',
+    logPeriodsLabel: 'Periods',
+    saveClassLogButton: 'Save class log',
+    classLogSavedToast: 'Class log saved.',
+    logAnotherButton: 'Log another',
+    duplicateLogWarningTitle: 'Already logged for this class',
+    duplicateLogWarningDesc: 'Already logged today for this class. Add another period?',
+    duplicateLogAddButton: 'Add',
+    lockedLogMonthTeacherErr: 'Records are locked up to {month}. Cannot log class for this date.',
+    lockedLogOverrideTitle: 'Locked month warning',
+    lockedLogOverrideDesc:
+      'Records are locked up to {month}. As an admin, do you want to override and save this class log?',
+    classMonthSkippedErr: 'This class is skipped for {month}. Class logs cannot be added.',
+    errFutureLogDate: 'Cannot log a class for a future date.',
+    errTeacherOldLogDate: 'Teachers can log classes only for today or up to 7 days back.',
+    errInvalidPeriods: 'Periods must be a whole number from 1 to 5.',
+    errNoTeacherProfile: 'Your teacher profile is not linked yet. Contact the administrator.',
+    errNoActiveTeachers: 'No active teacher profiles found. Add one in Settings > Teachers first.',
+    voidClassLogTitle: 'Void class log?',
+    voidClassLogDesc: 'Voiding class log {id} ({date}) removes it from period counts. Are you sure?',
+    errAlreadyVoidedLog: 'This class log has already been voided.',
+    errVoidLogReasonRequired: 'Please enter a reason to void this class log.',
+    allTeachersFilter: 'All teachers',
+    daysTaughtLabel: 'Days taught',
+    totalPeriodsLabel: 'Total periods',
+    perClassCountHeading: 'Per-class periods',
+    payablePreviewLabel: 'Amount payable (preview)',
+    printDiaryButton: 'Print / Save PDF (A4 Diary)',
+    teacherDiaryPrintTitle: 'Monthly Teacher Diary',
+    noLogsFoundText: 'No class logs found for this filter.',
+    noLogsShort: 'No logs',
+    sharePercentColumn: 'Share (%)',
+    periodsColumn: 'Periods',
+    subjectColumn: 'Subject',
+    teacherColumn: 'Teacher',
+    noteColumn: 'Note',
+    fromNLogsLink: 'from {count} logs',
+    skippedClassTag: 'Skipped class',
+    salaryPerClassPeriodsLabel: 'Periods (excl. skipped)',
+    salaryPayableAmountLabel: 'Payable salary',
+    salaryGeneratedBadge: 'Generated',
+    generateSelectedSalariesButton: 'Save salary for {count} teacher(s)',
+    salaryGeneratedSuccessToast: 'Salary generated for {count} teacher(s).',
+    noPendingSalariesNote: 'All active teachers already have salary generated for this month.',
+    exportTypeClassLogs: 'Class logs',
   },
 } as const;
 
@@ -874,9 +1315,20 @@ export function getFriendlyErrorMessage(err: unknown, lang: Language): string {
   if (msg === 'INVALID_AMOUNT') return t.errInvalidAmount;
   if (msg === 'VOID_REASON_REQUIRED') return t.errVoidReasonRequired;
   if (msg === 'VOID_CHARGE_REASON_REQUIRED') return t.errVoidReasonChargeRequired;
+  if (msg === 'VOID_LOG_REASON_REQUIRED') return t.errVoidLogReasonRequired;
   if (msg === 'ALREADY_VOIDED') return t.errAlreadyVoided;
   if (msg === 'ALREADY_VOIDED_CHARGE') return t.errAlreadyVoidedCharge;
+  if (msg === 'ALREADY_VOIDED_LOG') return t.errAlreadyVoidedLog;
+  if (msg === 'INVALID_LOG_DATE_FUTURE') return t.errFutureLogDate;
+  if (msg === 'INVALID_LOG_DATE_TOO_OLD') return t.errTeacherOldLogDate;
+  if (msg === 'INVALID_LOG_PERIODS') return t.errInvalidPeriods;
+  if (msg === 'TEACHER_PROFILE_MISSING') return t.errNoTeacherProfile;
   if (msg === 'TEMPLATE_TOO_LONG') return t.templateTooLongError;
+  if (msg === 'CSV_TOO_MANY_ROWS') return t.importErrTooManyRows;
+  if (msg.startsWith('CLASS_MONTH_SKIPPED:')) {
+    const skippedMonth = msg.split(':')[1] || '';
+    return t.classMonthSkippedErr.replace('{month}', skippedMonth);
+  }
   if (msg.startsWith('GENERATE_MONTH_LOCKED:')) {
     const lockedMonth = msg.split(':')[1] || '';
     return t.errGenerateMonthLocked.replace('{month}', lockedMonth);
@@ -885,6 +1337,11 @@ export function getFriendlyErrorMessage(err: unknown, lang: Language): string {
     const lockedMonth = msg.split(':')[1] || '';
     return t.errMonthLocked.replace('{month}', lockedMonth);
   }
+
+  const operation =
+    err && typeof err === 'object' && 'operation' in err
+      ? String((err as { operation: unknown }).operation ?? '').trim()
+      : '';
 
   switch (code) {
     case 'auth/invalid-email':
@@ -902,7 +1359,7 @@ export function getFriendlyErrorMessage(err: unknown, lang: Language): string {
     case 'auth/weak-password':
       return t.errWeakPassword;
     case 'permission-denied':
-      return t.errPermission;
+      return operation ? `${t.errPermission} (${operation})` : t.errPermission;
     case 'failed-precondition':
       return t.errIndexRequired;
     default:

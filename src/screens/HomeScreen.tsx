@@ -1,30 +1,39 @@
 import React from 'react';
-import { ChevronRight, FolderOpen, Settings } from 'lucide-react';
+import { BookOpen, ChevronRight, DatabaseBackup, FolderOpen, Settings } from 'lucide-react';
 import { HomeSkeleton } from '../components/Skeletons';
 import { SyncBadge } from '../components/SyncBadge';
+import { getCreatedAtMillis } from '../data/ops';
 import { formatRupees, todayISO, translations } from '../i18n/translations';
-import { ClassDoc, Language, PaymentDoc, StudentDoc, UserRole } from '../types';
+import { AppConfigDoc, ClassDoc, Language, PaymentDoc, StudentDoc, UserRole } from '../types';
 
 interface HomeScreenProps {
   lang: Language;
   role: UserRole;
+  appConfig: AppConfigDoc | null;
   classes: ClassDoc[];
   students: StudentDoc[];
   payments: PaymentDoc[];
   loading: boolean;
   onSelectClass: (classId: string) => void;
   onOpenSettings: () => void;
+  onOpenBackup: () => void;
+  onOpenLogClass?: () => void;
 }
+
+const BACKUP_REMINDER_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
   lang,
   role,
+  appConfig,
   classes,
   students,
   payments,
   loading,
   onSelectClass,
   onOpenSettings,
+  onOpenBackup,
+  onOpenLogClass,
 }) => {
   const t = translations[lang];
 
@@ -44,8 +53,47 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     .filter((p) => !p.voided && p.paidOn.startsWith(currentMonth))
     .reduce((sum, p) => sum + p.amount, 0);
 
+  const lastBackupMs = appConfig?.lastBackupAt
+    ? getCreatedAtMillis(appConfig.lastBackupAt, 0)
+    : 0;
+  const showBackupReminder =
+    role === 'admin' &&
+    appConfig !== null &&
+    (!lastBackupMs || Date.now() - lastBackupMs > BACKUP_REMINDER_MAX_AGE_MS);
+
   return (
     <div className="space-y-5">
+      {role === 'teacher' && onOpenLogClass && (
+        <button
+          type="button"
+          onClick={onOpenLogClass}
+          className="flex w-full min-h-[56px] items-center justify-center gap-2.5 rounded-2xl bg-[#00C896] px-5 py-3.5 text-[18px] md:text-lg font-bold text-white shadow-sm hover:bg-[#00b386] active:scale-[0.99] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2"
+        >
+          <BookOpen className="h-6 w-6 shrink-0" />
+          <span>{t.logTodaysClassButton}</span>
+        </button>
+      )}
+
+      {showBackupReminder && (
+        <div className="flex flex-col gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-800">
+              <DatabaseBackup className="h-5 w-5" />
+            </div>
+            <p className="text-[16px] md:text-base font-medium text-amber-950">
+              {t.homeBackupReminderText}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenBackup}
+            className="inline-flex w-full sm:w-auto min-h-[48px] md:min-h-[40px] shrink-0 items-center justify-center rounded-xl border border-amber-300 bg-white px-4 py-2 text-[16px] md:text-sm font-semibold text-amber-900 hover:bg-amber-100/70 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+          >
+            {t.homeBackupReminderButton}
+          </button>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 lg:gap-4">
         <div className="rounded-2xl bg-white p-4 shadow-sm border border-slate-100 lg:p-5">
           <p className="text-[17px] md:text-base font-medium text-slate-600">{t.totalStudents}</p>

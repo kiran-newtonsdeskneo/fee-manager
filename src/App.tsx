@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { ConfirmDialog } from './components/ConfirmDialog';
+import { DataToolsSubView } from './components/datatools/DataToolsSection';
 import { MoveClassModal } from './components/MoveClassModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { PWAUpdateBanner } from './components/PWAUpdateBanner';
@@ -22,6 +23,7 @@ import { VoidPaymentModal } from './components/VoidPaymentModal';
 import { CustomWhatsAppSharePayload, WhatsAppShareModal } from './components/WhatsAppShareModal';
 import {
   clearOfflineData,
+  extractFirestoreIndexInfo,
   getLastSyncedAt,
   isFirebaseConfigured,
   logoutUser,
@@ -31,9 +33,13 @@ import {
   subscribeAppConfig,
   subscribeAuthState,
   subscribeCharges,
+  subscribeClassLogs,
   subscribeClasses,
+  subscribeMonthSkips,
   subscribePayments,
   subscribeStudents,
+  subscribeTeacherPayroll,
+  subscribeTeachers,
   subscribeUserProfile,
   subscribeUsers,
   subscribeWriteErrors,
@@ -45,7 +51,7 @@ import { HomeScreen } from './screens/HomeScreen';
 import { InitialSyncScreen } from './screens/InitialSyncScreen';
 import { LoginScreen } from './screens/LoginScreen';
 import { PlaceholderScreen } from './screens/PlaceholderScreen';
-import { ReportsScreen } from './screens/ReportsScreen';
+import { ReportsScreen, ReportsSubView } from './screens/ReportsScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { StudentDetailScreen } from './screens/StudentDetailScreen';
 import { StudentFormScreen } from './screens/StudentFormScreen';
@@ -55,10 +61,14 @@ import {
   AppConfigDoc,
   ChargeDoc,
   ClassDoc,
+  ClassLogDoc,
   Language,
+  MonthSkipDoc,
   PaymentDoc,
   StudentDoc,
   TabKey,
+  TeacherDoc,
+  TeacherPayrollDoc,
   UserDoc,
 } from './types';
 import {
@@ -115,9 +125,14 @@ export default function App() {
   const [students, setStudents] = useState<StudentDoc[]>([]);
   const [charges, setCharges] = useState<ChargeDoc[]>([]);
   const [payments, setPayments] = useState<PaymentDoc[]>([]);
+  const [teachers, setTeachers] = useState<TeacherDoc[]>([]);
+  const [classLogs, setClassLogs] = useState<ClassLogDoc[]>([]);
+  const [monthSkips, setMonthSkips] = useState<MonthSkipDoc[]>([]);
+  const [teacherPayrolls, setTeacherPayrolls] = useState<TeacherPayrollDoc[]>([]);
   const [users, setUsers] = useState<UserDoc[]>([]);
   const [dataLoading, setDataLoading] = useState(true);
   const [dataError, setDataError] = useState<string | null>(null);
+  const [dataErrorIndexUrl, setDataErrorIndexUrl] = useState<string | null>(null);
   const [refreshingVersion, setRefreshingVersion] = useState(false);
 
   const [initialRoute] = useState<HashRouteState>(() =>
@@ -137,6 +152,8 @@ export default function App() {
     useState<CustomWhatsAppSharePayload | null>(null);
   const [voidTarget, setVoidTarget] = useState<PaymentDoc | null>(null);
   const [voidChargeTarget, setVoidChargeTarget] = useState<ChargeDoc | null>(null);
+  const [requestedDataTool, setRequestedDataTool] = useState<DataToolsSubView | null>(null);
+  const [requestedReportsView, setRequestedReportsView] = useState<ReportsSubView | null>(null);
 
   const navigateTo = useCallback(
     (next: HashRouteState, options?: { replace?: boolean }) => {
@@ -195,6 +212,10 @@ export default function App() {
         setStudents([]);
         setCharges([]);
         setPayments([]);
+        setTeachers([]);
+        setClassLogs([]);
+        setMonthSkips([]);
+        setTeacherPayrolls([]);
         setUsers([]);
         setActiveReceipt(null);
         setReceiptJustSaved(false);
@@ -202,7 +223,11 @@ export default function App() {
         setCustomWhatsAppShare(null);
         setVoidTarget(null);
         setVoidChargeTarget(null);
+        setRequestedDataTool(null);
+        setRequestedReportsView(null);
         setCollectPreselectStudentId(null);
+        setDataError(null);
+        setDataErrorIndexUrl(null);
         setAppConfig(null);
         setLastSyncedAt(null);
         setSyncState({ phase: 'done' });
@@ -214,12 +239,21 @@ export default function App() {
     return unsub;
   }, [configured]);
 
+  const handleDataError = useCallback(
+    (err: unknown) => {
+      const idx = extractFirestoreIndexInfo(err);
+      setDataError(getFriendlyErrorMessage(err, lang));
+      setDataErrorIndexUrl(idx.isIndexError ? idx.url : null);
+    },
+    [lang]
+  );
+
   // 2. Global async write error listener (surfaces rejected background syncs)
   useEffect(() => {
     return subscribeWriteErrors((err) => {
-      setDataError(getFriendlyErrorMessage(err, lang));
+      handleDataError(err);
     });
-  }, [lang]);
+  }, [handleDataError]);
 
   // 3. User profile listener (verify active status)
   useEffect(() => {
@@ -347,6 +381,7 @@ export default function App() {
 
     setDataLoading(true);
     setDataError(null);
+    setDataErrorIndexUrl(null);
 
     let classesDone = false;
     let studentsDone = false;
@@ -365,7 +400,7 @@ export default function App() {
         markDone();
       },
       (err) => {
-        setDataError(getFriendlyErrorMessage(err, lang));
+        handleDataError(err);
         classesDone = true;
         markDone();
       }
@@ -380,18 +415,47 @@ export default function App() {
         markDone();
       },
       (err) => {
-        setDataError(getFriendlyErrorMessage(err, lang));
+        handleDataError(err);
         studentsDone = true;
         markDone();
       }
     );
 
+    const unsubTeachers = subscribeTeachers(
+      userProfile.role,
+      userProfile.id,
+      (list) => setTeachers(list),
+      handleDataError
+    );
+
+    const unsubClassLogs = subscribeClassLogs(
+      userProfile.role,
+      userProfile.id,
+      (list) => setClassLogs(list),
+      handleDataError
+    );
+
+    const unsubMonthSkips = subscribeMonthSkips(
+      userProfile.role,
+      classIds,
+      (list) => setMonthSkips(list),
+      handleDataError
+    );
+
+    let unsubTeacherPayroll = () => {};
     let unsubUsers = () => {};
     if (userProfile.role === 'admin') {
+      unsubTeacherPayroll = subscribeTeacherPayroll(
+        userProfile.role,
+        (list) => setTeacherPayrolls(list),
+        handleDataError
+      );
       unsubUsers = subscribeUsers(
         (list) => setUsers(list),
-        (err) => setDataError(getFriendlyErrorMessage(err, lang))
+        handleDataError
       );
+    } else {
+      setTeacherPayrolls([]);
     }
 
     return () => {
@@ -399,6 +463,10 @@ export default function App() {
       unsubPayments();
       unsubClasses();
       unsubStudents();
+      unsubTeachers();
+      unsubClassLogs();
+      unsubMonthSkips();
+      unsubTeacherPayroll();
       unsubUsers();
     };
   }, [
@@ -409,6 +477,7 @@ export default function App() {
     classIdsKey,
     syncState.phase,
     lang,
+    handleDataError,
   ]);
 
   const pendingCount = useMemo(() => {
@@ -425,6 +494,15 @@ export default function App() {
     students.forEach((s) => {
       if (s.hasPendingWrites) ids.add(`stu:${s.id}`);
     });
+    teachers.forEach((tr) => {
+      if (tr.hasPendingWrites) ids.add(`tch:${tr.id}`);
+    });
+    classLogs.forEach((l) => {
+      if (l.hasPendingWrites) ids.add(`clg:${l.id}`);
+    });
+    teacherPayrolls.forEach((tp) => {
+      if (tp.hasPendingWrites) ids.add(`payr:${tp.id}`);
+    });
     users.forEach((u) => {
       if (u.hasPendingWrites) ids.add(`usr:${u.id}`);
     });
@@ -432,7 +510,17 @@ export default function App() {
       ids.add('cfg:appConfig');
     }
     return ids.size;
-  }, [charges, payments, classes, students, users, appConfig?.hasPendingWrites]);
+  }, [
+    charges,
+    payments,
+    classes,
+    students,
+    teachers,
+    classLogs,
+    teacherPayrolls,
+    users,
+    appConfig?.hasPendingWrites,
+  ]);
 
   // Firebase not configured state
   if (!configured) {
@@ -782,10 +870,25 @@ export default function App() {
               role="alert"
               className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[17px] md:text-base font-medium text-red-700"
             >
-              <span>{dataError}</span>
+              <div className="min-w-0 space-y-1">
+                <p>{dataError}</p>
+                {dataErrorIndexUrl && (
+                  <a
+                    href={dataErrorIndexUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-block text-[15px] md:text-sm font-semibold underline break-all"
+                  >
+                    {t.indexHelpConsoleLink}
+                  </a>
+                )}
+              </div>
               <button
                 type="button"
-                onClick={() => setDataError(null)}
+                onClick={() => {
+                  setDataError(null);
+                  setDataErrorIndexUrl(null);
+                }}
                 aria-label={t.closeButton}
                 className="flex h-12 w-12 md:h-9 md:w-9 shrink-0 items-center justify-center rounded-lg text-red-600 hover:bg-red-100"
               >
@@ -798,12 +901,21 @@ export default function App() {
             <HomeScreen
               lang={lang}
               role={userProfile.role}
+              appConfig={appConfig}
               classes={classes}
               students={students}
               payments={payments}
               loading={dataLoading}
               onSelectClass={handleOpenClassFromHome}
               onOpenSettings={() => handleSwitchTab('settings')}
+              onOpenBackup={() => {
+                setRequestedDataTool('backup');
+                handleSwitchTab('settings');
+              }}
+              onOpenLogClass={() => {
+                setRequestedReportsView('class_log');
+                handleSwitchTab('reports');
+              }}
             />
           )}
 
@@ -1021,12 +1133,20 @@ export default function App() {
               lang={lang}
               role={userProfile.role}
               uid={userProfile.id}
+              userName={userProfile.name}
+              userClassIds={userProfile.classIds || []}
               classes={classes}
               students={students}
               charges={charges}
               payments={payments}
+              teachers={teachers}
+              classLogs={classLogs}
+              monthSkips={monthSkips}
+              teacherPayrolls={teacherPayrolls}
               appConfig={appConfig}
               loading={dataLoading}
+              requestedSubView={requestedReportsView}
+              onClearRequestedSubView={() => setRequestedReportsView(null)}
               onShareWhatsApp={(payload) => {
                 setWhatsAppTarget(null);
                 setCustomWhatsAppShare(payload);
@@ -1042,10 +1162,15 @@ export default function App() {
               appConfig={appConfig}
               classes={classes}
               students={students}
+              charges={charges}
               payments={payments}
+              teachers={teachers}
+              classLogs={classLogs}
               users={users}
               pendingCount={pendingCount}
               lastSyncedAt={lastSyncedAt}
+              requestedDataTool={requestedDataTool}
+              onClearRequestedDataTool={() => setRequestedDataTool(null)}
               onSyncNow={handleSyncNow}
               onClearData={handleClearData}
               onLogout={logoutUser}
