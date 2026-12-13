@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, Search, Users } from 'lucide-react';
+import { Check, Plus, Search, Users } from 'lucide-react';
 import { ListSkeleton } from '../components/Skeletons';
 import { SyncBadge } from '../components/SyncBadge';
 import { formatRupees, translations } from '../i18n/translations';
@@ -142,7 +142,8 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
           <div className="space-y-2.5 lg:hidden">
             {filteredStudents.map((student) => {
               const cls = classMap.get(student.classId);
-              const isPaid = student.balance <= 0;
+              const isDue = student.balance > 0;
+              const isAdvance = student.balance < 0;
 
               return (
                 <button
@@ -174,18 +175,31 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
                   <div className="flex flex-col items-end gap-1 shrink-0">
                     <span
                       className={`text-lg font-bold tabular-nums ${
-                        isPaid ? 'text-emerald-700' : 'text-red-600'
+                        isDue
+                          ? 'text-red-600'
+                          : isAdvance
+                            ? 'text-emerald-700'
+                            : 'text-slate-700'
                       }`}
                     >
-                      {formatRupees(student.balance)}
+                      {isAdvance
+                        ? `${t.advanceLabel} ${formatRupees(Math.abs(student.balance))}`
+                        : formatRupees(student.balance)}
                     </span>
-                    <span
-                      className={`inline-block rounded-lg px-2.5 py-0.5 text-sm font-semibold ${
-                        isPaid ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'
-                      }`}
-                    >
-                      {isPaid ? t.statusPaid : t.statusDue}
-                    </span>
+                    {isDue ? (
+                      <span className="inline-block rounded-lg bg-red-50 px-2.5 py-0.5 text-sm font-semibold text-red-700">
+                        {t.statusDue}
+                      </span>
+                    ) : isAdvance ? (
+                      <span className="inline-block rounded-lg bg-emerald-50 px-2.5 py-0.5 text-sm font-semibold text-emerald-700">
+                        {t.statusAdvance}
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-0.5 text-sm font-semibold text-slate-700">
+                        <Check className="h-3.5 w-3.5" />
+                        <span>{t.statusPaid}</span>
+                      </span>
+                    )}
                   </div>
                 </button>
               );
@@ -227,7 +241,8 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
                 <tbody className="divide-y divide-slate-100 text-base">
                   {filteredStudents.map((student) => {
                     const cls = classMap.get(student.classId);
-                    const isPaid = student.balance <= 0;
+                    const isDue = student.balance > 0;
+                    const isAdvance = student.balance < 0;
                     const isSelected = selectedStudentId === student.id;
 
                     return (
@@ -265,21 +280,32 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
                         </td>
                         <td
                           className={`px-4 py-3 text-right font-bold tabular-nums whitespace-nowrap ${
-                            isPaid ? 'text-emerald-700' : 'text-red-600'
+                            isDue
+                              ? 'text-red-600'
+                              : isAdvance
+                                ? 'text-emerald-700'
+                                : 'text-slate-700'
                           }`}
                         >
-                          {formatRupees(student.balance)}
+                          {isAdvance
+                            ? `${t.advanceLabel} ${formatRupees(Math.abs(student.balance))}`
+                            : formatRupees(student.balance)}
                         </td>
                         <td className="px-4 py-3 whitespace-nowrap">
-                          <span
-                            className={`inline-block rounded-lg px-2.5 py-0.5 text-sm font-semibold ${
-                              isPaid
-                                ? 'bg-emerald-50 text-emerald-700'
-                                : 'bg-red-50 text-red-700'
-                            }`}
-                          >
-                            {isPaid ? t.statusPaid : t.statusDue}
-                          </span>
+                          {isDue ? (
+                            <span className="inline-block rounded-lg bg-red-50 px-2.5 py-0.5 text-sm font-semibold text-red-700">
+                              {t.statusDue}
+                            </span>
+                          ) : isAdvance ? (
+                            <span className="inline-block rounded-lg bg-emerald-50 px-2.5 py-0.5 text-sm font-semibold text-emerald-700">
+                              {t.statusAdvance}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-0.5 text-sm font-semibold text-slate-700">
+                              <Check className="h-3.5 w-3.5" />
+                              <span>{t.statusPaid}</span>
+                            </span>
+                          )}
                         </td>
                         <td className="px-4 py-3 text-right whitespace-nowrap">
                           <button

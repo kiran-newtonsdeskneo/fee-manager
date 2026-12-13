@@ -35,6 +35,8 @@ import {
   ChargeDoc,
   ClassDoc,
   ClassDuesDiff,
+  PaymentDoc,
+  PaymentMethod,
   RecalculatePreviewResult,
   SCHEMA_VERSION,
   StudentBalanceDiff,
@@ -73,9 +75,21 @@ export function subscribeWriteErrors(listener: WriteErrorListener): () => void {
   };
 }
 
+function logFirestoreError(context: string, err: unknown): Error {
+  const code =
+    err && typeof err === 'object' && 'code' in err ? String((err as { code: string }).code) : '';
+  const msg = err instanceof Error ? err.message : String(err);
+  if (code === 'failed-precondition' || msg.toLowerCase().includes('index')) {
+    console.error(`[Firestore Index Required] (${context}):`, err);
+  } else {
+    console.error(`[Firestore Error] (${context}):`, err);
+  }
+  return err instanceof Error ? err : new Error(msg);
+}
+
 function commitBatchNonBlocking(batch: ReturnType<typeof writeBatch>): void {
   void batch.commit().catch((err) => {
-    const error = err instanceof Error ? err : new Error(String(err));
+    const error = logFirestoreError('batch.commit', err);
     writeErrorListeners.forEach((fn) => fn(error));
   });
 }
@@ -145,11 +159,21 @@ export function generateId(): string {
   return out;
 }
 
-export function generateReceiptId(date = new Date()): string {
-  const yy = String(date.getFullYear()).slice(-2);
-  const mm = String(date.getMonth() + 1).padStart(2, '0');
-  const dd = String(date.getDate()).padStart(2, '0');
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+export function generateReceiptId(paidOnOrDate: string | Date = new Date()): string {
+  let yy = '';
+  let mm = '';
+  let dd = '';
+  if (typeof paidOnOrDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(paidOnOrDate)) {
+    yy = paidOnOrDate.slice(2, 4);
+    mm = paidOnOrDate.slice(5, 7);
+    dd = paidOnOrDate.slice(8, 10);
+  } else {
+    const d = paidOnOrDate instanceof Date ? paidOnOrDate : new Date();
+    yy = String(d.getFullYear()).slice(-2);
+    mm = String(d.getMonth() + 1).padStart(2, '0');
+    dd = String(d.getDate()).padStart(2, '0');
+  }
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
   const bytes = new Uint8Array(4);
   crypto.getRandomValues(bytes);
   let suffix = '';
@@ -518,7 +542,7 @@ export function subscribeClasses(
             .sort((a, b) => a.name.localeCompare(b.name));
           onData(merged);
         },
-        (err) => onError(err)
+        (err) => onError(logFirestoreError(`subscribeClasses(teacher chunk ${idx})`, err))
       );
     });
     return () => unsubs.forEach((u) => u());
@@ -533,7 +557,7 @@ export function subscribeClasses(
         .sort((a, b) => a.name.localeCompare(b.name));
       onData(list);
     },
-    (err) => onError(err)
+    (err) => onError(logFirestoreError('subscribeClasses(admin)', err))
   );
 }
 
@@ -709,7 +733,7 @@ export function subscribeStudents(
             .sort((a, b) => a.name.localeCompare(b.name));
           onData(merged);
         },
-        (err) => onError(err)
+        (err) => onError(logFirestoreError(`subscribeStudents(teacher chunk ${idx})`, err))
       );
     });
     return () => unsubs.forEach((u) => u());
@@ -725,118 +749,338 @@ export function subscribeStudents(
         .sort((a, b) => a.name.localeCompare(b.name));
       onData(list);
     },
-    (err) => onError(err)
+    (err) => onError(logFirestoreError('subscribeStudents(admin)', err))
   );
 }
 
-export function subscribeStudentCharges(
-  studentId: string,
+function mapChargeDoc(
+  id: string,
+  data: Record<string, unknown>,
+  hasPendingWrites: boolean
+): ChargeDoc {
+  return {
+    id,
+    studentId: String(data.studentId ?? ''),
+    classId: String(data.classId ?? ''),
+    type: (data.type as ChargeDoc['type']) ?? 'adjustment',
+    month: data.month ? String(data.month) : undefined,
+    amount: toIntMoney(Number(data.amount ?? 0)),
+    note: String(data.note ?? ''),
+    voided: Boolean(data.voided),
+    voidReason: String(data.voidReason ?? ''),
+    createdBy: String(data.createdBy ?? ''),
+    createdAt: data.createdAt,
+    schemaVersion: Number(data.schemaVersion ?? SCHEMA_VERSION),
+    hasPendingWrites,
+  };
+}
+
+function mapPaymentDoc(
+  id: string,
+  data: Record<string, unknown>,
+  hasPendingWrites: boolean
+): PaymentDoc {
+  const methodRaw = String(data.method ?? 'cash');
+  const method: PaymentMethod =
+    methodRaw === 'upi' || methodRaw === 'other' ? methodRaw : 'cash';
+  return {
+    id,
+    studentId: String(data.studentId ?? ''),
+    classId: String(data.classId ?? ''),
+    amount: toIntMoney(Number(data.amount ?? 0)),
+    method,
+    paidOn: String(data.paidOn ?? ''),
+    note: String(data.note ?? ''),
+    voided: Boolean(data.voided),
+    voidReason: String(data.voidReason ?? ''),
+    createdBy: String(data.createdBy ?? ''),
+    createdAt: data.createdAt,
+    schemaVersion: Number(data.schemaVersion ?? SCHEMA_VERSION),
+    hasPendingWrites,
+  };
+}
+
+export function getCreatedAtMillis(createdAt: unknown, fallbackMs = Date.now()): number {
+  if (!createdAt) return fallbackMs;
+  if (createdAt instanceof Date) return createdAt.getTime();
+  if (typeof createdAt === 'number') return createdAt;
+  if (typeof createdAt === 'object') {
+    const obj = createdAt as { toMillis?: () => number; seconds?: number };
+    if (typeof obj.toMillis === 'function') return obj.toMillis();
+    if (typeof obj.seconds === 'number') return obj.seconds * 1000;
+  }
+  return fallbackMs;
+}
+
+export function subscribeCharges(
+  role: UserRole,
+  classIds: string[],
+  studentId: string | undefined,
   onData: (charges: ChargeDoc[]) => void,
   onError: (err: Error) => void
 ): Unsubscribe {
   const { db } = getFirebaseServices();
-  const q = query(
-    collection(db, 'charges'),
-    where('studentId', '==', studentId),
-    where('voided', '==', false)
-  );
-  return onSnapshot(
-    q,
-    { includeMetadataChanges: true },
-    (snap) => {
-      const list = snap.docs.map((d) => {
-        const data = d.data();
-        return {
-          id: d.id,
-          studentId: String(data.studentId ?? ''),
-          classId: String(data.classId ?? ''),
-          type: (data.type as ChargeDoc['type']) ?? 'adjustment',
-          month: data.month ? String(data.month) : undefined,
-          amount: toIntMoney(Number(data.amount ?? 0)),
-          note: String(data.note ?? ''),
-          voided: Boolean(data.voided),
-          voidReason: String(data.voidReason ?? ''),
-          createdBy: String(data.createdBy ?? ''),
-          createdAt: data.createdAt,
-          schemaVersion: Number(data.schemaVersion ?? SCHEMA_VERSION),
-          hasPendingWrites: d.metadata.hasPendingWrites,
-        } as ChargeDoc;
-      });
-      list.sort((a, b) => {
-        const aSec =
-          a.createdAt && typeof a.createdAt === 'object' && 'seconds' in a.createdAt
-            ? Number((a.createdAt as { seconds: number }).seconds)
-            : Date.now() / 1000;
-        const bSec =
-          b.createdAt && typeof b.createdAt === 'object' && 'seconds' in b.createdAt
-            ? Number((b.createdAt as { seconds: number }).seconds)
-            : Date.now() / 1000;
-        return bSec - aSec;
-      });
-      onData(list);
-    },
-    (err) => onError(err)
-  );
-}
-
-export function subscribeLedgerSyncWatchers(
-  role: UserRole,
-  classIds: string[],
-  studentId: string | undefined,
-  onPendingIds: (pendingIds: string[]) => void,
-  onError: (err: Error) => void
-): Unsubscribe {
-  const { db } = getFirebaseServices();
-  const unsubs: Unsubscribe[] = [];
-  const pendingBySource = new Map<string, string[]>();
-
-  const emit = () => {
-    const merged = Array.from(new Set(Array.from(pendingBySource.values()).flat()));
-    onPendingIds(merged);
-  };
-
-  const watchQuery = (key: string, q: ReturnType<typeof query> | ReturnType<typeof collection>) => {
-    const u = onSnapshot(
-      q,
-      { includeMetadataChanges: true },
-      (snap) => {
-        const ids = snap.docs.filter((d) => d.metadata.hasPendingWrites).map((d) => d.id);
-        pendingBySource.set(key, ids);
-        emit();
-      },
-      (err) => onError(err)
+  const sortCharges = (list: ChargeDoc[]) =>
+    list.sort(
+      (a, b) =>
+        getCreatedAtMillis(b.createdAt) - getCreatedAtMillis(a.createdAt) ||
+        b.id.localeCompare(a.id)
     );
-    unsubs.push(u);
-  };
 
   if (role === 'admin') {
-    watchQuery('charges', collection(db, 'charges'));
-    watchQuery('payments', collection(db, 'payments'));
-  } else if (role === 'teacher') {
-    const uniqueIds = Array.from(new Set(classIds.filter(Boolean)));
-    const chunks = chunkArray(uniqueIds, 30);
-    chunks.forEach((chunk, idx) => {
-      watchQuery(
-        `charges_${idx}`,
-        query(collection(db, 'charges'), where('classId', 'in', chunk))
-      );
-      watchQuery(
-        `payments_${idx}`,
-        query(collection(db, 'payments'), where('classId', 'in', chunk))
-      );
-    });
-  } else if (role === 'student' && studentId) {
-    watchQuery(
-      'charges_self',
-      query(collection(db, 'charges'), where('studentId', '==', studentId))
-    );
-    watchQuery(
-      'payments_self',
-      query(collection(db, 'payments'), where('studentId', '==', studentId))
+    return onSnapshot(
+      collection(db, 'charges'),
+      { includeMetadataChanges: true },
+      (snap) => {
+        onData(sortCharges(snap.docs.map((d) => mapChargeDoc(d.id, d.data(), d.metadata.hasPendingWrites))));
+      },
+      (err) => onError(logFirestoreError('subscribeCharges(admin)', err))
     );
   }
 
-  return () => unsubs.forEach((u) => u());
+  if (role === 'teacher') {
+    const uniqueIds = Array.from(new Set(classIds.filter(Boolean)));
+    if (uniqueIds.length === 0) {
+      onData([]);
+      return () => {};
+    }
+    const chunks = chunkArray(uniqueIds, 30);
+    const chunkMap = new Map<number, ChargeDoc[]>();
+    const unsubs = chunks.map((chunk, idx) =>
+      onSnapshot(
+        query(collection(db, 'charges'), where('classId', 'in', chunk)),
+        { includeMetadataChanges: true },
+        (snap) => {
+          chunkMap.set(
+            idx,
+            snap.docs.map((d) => mapChargeDoc(d.id, d.data(), d.metadata.hasPendingWrites))
+          );
+          onData(sortCharges(Array.from(chunkMap.values()).flat()));
+        },
+        (err) => onError(logFirestoreError(`subscribeCharges(teacher chunk ${idx})`, err))
+      )
+    );
+    return () => unsubs.forEach((u) => u());
+  }
+
+  if (role === 'student' && studentId) {
+    return onSnapshot(
+      query(collection(db, 'charges'), where('studentId', '==', studentId)),
+      { includeMetadataChanges: true },
+      (snap) => {
+        onData(sortCharges(snap.docs.map((d) => mapChargeDoc(d.id, d.data(), d.metadata.hasPendingWrites))));
+      },
+      (err) => onError(logFirestoreError('subscribeCharges(student)', err))
+    );
+  }
+
+  onData([]);
+  return () => {};
+}
+
+export function subscribePayments(
+  role: UserRole,
+  classIds: string[],
+  studentId: string | undefined,
+  onData: (payments: PaymentDoc[]) => void,
+  onError: (err: Error) => void
+): Unsubscribe {
+  const { db } = getFirebaseServices();
+  const sortPayments = (list: PaymentDoc[]) =>
+    list.sort((a, b) => {
+      if (b.paidOn !== a.paidOn) return b.paidOn.localeCompare(a.paidOn);
+      const timeDiff = getCreatedAtMillis(b.createdAt) - getCreatedAtMillis(a.createdAt);
+      if (timeDiff !== 0) return timeDiff;
+      return b.id.localeCompare(a.id);
+    });
+
+  if (role === 'admin') {
+    return onSnapshot(
+      collection(db, 'payments'),
+      { includeMetadataChanges: true },
+      (snap) => {
+        onData(
+          sortPayments(snap.docs.map((d) => mapPaymentDoc(d.id, d.data(), d.metadata.hasPendingWrites)))
+        );
+      },
+      (err) => onError(logFirestoreError('subscribePayments(admin)', err))
+    );
+  }
+
+  if (role === 'teacher') {
+    const uniqueIds = Array.from(new Set(classIds.filter(Boolean)));
+    if (uniqueIds.length === 0) {
+      onData([]);
+      return () => {};
+    }
+    const chunks = chunkArray(uniqueIds, 30);
+    const chunkMap = new Map<number, PaymentDoc[]>();
+    const unsubs = chunks.map((chunk, idx) =>
+      onSnapshot(
+        query(collection(db, 'payments'), where('classId', 'in', chunk)),
+        { includeMetadataChanges: true },
+        (snap) => {
+          chunkMap.set(
+            idx,
+            snap.docs.map((d) => mapPaymentDoc(d.id, d.data(), d.metadata.hasPendingWrites))
+          );
+          onData(sortPayments(Array.from(chunkMap.values()).flat()));
+        },
+        (err) => onError(logFirestoreError(`subscribePayments(teacher chunk ${idx})`, err))
+      )
+    );
+    return () => unsubs.forEach((u) => u());
+  }
+
+  if (role === 'student' && studentId) {
+    return onSnapshot(
+      query(collection(db, 'payments'), where('studentId', '==', studentId)),
+      { includeMetadataChanges: true },
+      (snap) => {
+        onData(
+          sortPayments(snap.docs.map((d) => mapPaymentDoc(d.id, d.data(), d.metadata.hasPendingWrites)))
+        );
+      },
+      (err) => onError(logFirestoreError('subscribePayments(student)', err))
+    );
+  }
+
+  onData([]);
+  return () => {};
+}
+
+export async function createPayment(input: {
+  student: StudentDoc;
+  amount: number;
+  method: PaymentMethod;
+  paidOn: string;
+  note: string;
+  byUid: string;
+  role: UserRole;
+  lockedUntilMonth?: string;
+  allowLockedMonthOverride?: boolean;
+}): Promise<PaymentDoc> {
+  assertWritesAllowed();
+
+  if (!Number.isInteger(input.amount) || input.amount <= 0) {
+    throw new Error('INVALID_AMOUNT');
+  }
+
+  const paidOnMonth = input.paidOn.slice(0, 7);
+  if (
+    input.lockedUntilMonth &&
+    /^\d{4}-\d{2}$/.test(input.lockedUntilMonth) &&
+    paidOnMonth <= input.lockedUntilMonth
+  ) {
+    if (input.role !== 'admin' || !input.allowLockedMonthOverride) {
+      throw new Error(`MONTH_LOCKED:${input.lockedUntilMonth}`);
+    }
+  }
+
+  const { db } = getFirebaseServices();
+  const receiptId = generateReceiptId(input.paidOn);
+  const amount = input.amount;
+  const note = input.note.trim();
+
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'payments', receiptId), {
+    studentId: input.student.id,
+    classId: input.student.classId,
+    amount,
+    method: input.method,
+    paidOn: input.paidOn,
+    note,
+    voided: false,
+    voidReason: '',
+    createdBy: input.byUid,
+    createdAt: serverTimestamp(),
+    schemaVersion: SCHEMA_VERSION,
+  });
+
+  // Security rules allow teachers to update ONLY balance on students/{studentId}
+  batch.update(doc(db, 'students', input.student.id), {
+    balance: increment(-amount),
+  });
+
+  batch.update(doc(db, 'classes', input.student.classId), {
+    totalDues: increment(-amount),
+  });
+
+  addAuditLogToBatch(batch, {
+    action: 'create',
+    entity: 'payment',
+    entityId: receiptId,
+    summary: `Collected ₹${amount} (${input.method}) from ${input.student.name} on ${input.paidOn}`,
+    by: input.byUid,
+  });
+
+  commitBatchNonBlocking(batch);
+  await Promise.resolve();
+
+  return {
+    id: receiptId,
+    studentId: input.student.id,
+    classId: input.student.classId,
+    amount,
+    method: input.method,
+    paidOn: input.paidOn,
+    note,
+    voided: false,
+    voidReason: '',
+    createdBy: input.byUid,
+    createdAt: new Date(),
+    schemaVersion: SCHEMA_VERSION,
+    hasPendingWrites: true,
+  };
+}
+
+export async function voidPayment(input: {
+  payment: PaymentDoc;
+  reason: string;
+  studentName?: string;
+  byUid: string;
+  role: UserRole;
+}): Promise<void> {
+  assertWritesAllowed();
+
+  if (input.role !== 'admin') {
+    throw Object.assign(new Error('PERMISSION_DENIED'), { code: 'permission-denied' });
+  }
+  if (input.payment.voided) {
+    throw new Error('ALREADY_VOIDED');
+  }
+  const reason = input.reason.trim();
+  if (!reason) {
+    throw new Error('VOID_REASON_REQUIRED');
+  }
+
+  const { db } = getFirebaseServices();
+  const amount = toIntMoney(input.payment.amount);
+  const batch = writeBatch(db);
+
+  batch.update(doc(db, 'payments', input.payment.id), {
+    voided: true,
+    voidReason: reason,
+  });
+
+  batch.update(doc(db, 'students', input.payment.studentId), {
+    balance: increment(amount),
+  });
+
+  batch.update(doc(db, 'classes', input.payment.classId), {
+    totalDues: increment(amount),
+  });
+
+  addAuditLogToBatch(batch, {
+    action: 'void',
+    entity: 'payment',
+    entityId: input.payment.id,
+    summary: `Voided payment ${input.payment.id} (₹${amount}${input.studentName ? `, ${input.studentName}` : ''}): ${reason}`,
+    by: input.byUid,
+  });
+
+  commitBatchNonBlocking(batch);
+  await Promise.resolve();
 }
 
 export async function isRollTakenInClass(
@@ -1117,7 +1361,7 @@ export function subscribeUsers(
         .sort((a, b) => a.name.localeCompare(b.name));
       onData(list);
     },
-    (err) => onError(err)
+    (err) => onError(logFirestoreError('subscribeUsers', err))
   );
 }
 

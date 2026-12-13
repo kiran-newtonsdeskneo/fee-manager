@@ -26,6 +26,10 @@ export const translations = {
     // Auth
     loginTitle: 'ফি ম্যানেজার',
     loginSubtitle: 'আপনার কোচিং সেন্টারের অ্যাকাউন্টে লগইন করুন',
+    loginWelcomeHeading: 'ফি ম্যানেজার-এ স্বাগতম',
+    loginWelcomeTagline: 'অফলাইনেও ফি আদায়, বকেয়ার হিসাব ও রসিদ শেয়ার করুন।',
+    signInHeading: 'লগইন করুন',
+    signInSubtitle: 'আবার স্বাগতম। আপনার কোচিং সেন্টারের অ্যাকাউন্টে লগইন করুন',
     emailLabel: 'ইমেইল',
     emailPlaceholder: 'name@example.com',
     passwordLabel: 'পাসওয়ার্ড',
@@ -49,6 +53,11 @@ export const translations = {
     errDuplicateRoll: 'এই ক্লাসে এই রোল নম্বরটি ইতিমধ্যেই আছে।',
     errPermission: 'এই কাজের জন্য আপনার অনুমতি নেই।',
     errUpdateRequired: 'অ্যাপ আপডেট প্রয়োজন। লেখা বন্ধ আছে।',
+    errMonthLocked: '{month} মাস পর্যন্ত হিসাব লক করা আছে। এই তারিখে পেমেন্ট নেওয়া যাবে না।',
+    errInvalidAmount: '০-এর বেশি পূর্ণ সংখ্যায় টাকার পরিমাণ লিখুন।',
+    errVoidReasonRequired: 'বাতিল করার কারণ লিখুন।',
+    errAlreadyVoided: 'এই পেমেন্টটি ইতিমধ্যেই বাতিল করা হয়েছে।',
+    errIndexRequired: 'Firestore ইন্ডেক্স প্রয়োজন। বিস্তারিত জানতে ব্রাউজার কনসোল দেখুন।',
     errGeneric: 'কিছু একটা সমস্যা হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।',
 
     // Home
@@ -69,6 +78,9 @@ export const translations = {
     allClasses: 'সব ক্লাস',
     statusPaid: 'পরিশোধিত',
     statusDue: 'বকেয়া',
+    statusAdvance: 'অগ্রিম',
+    advanceLabel: 'অগ্রিম',
+    noDuesLabel: 'কোনো বকেয়া নেই',
     rollLabel: 'রোল',
     guardianLabel: 'অভিভাবক',
     addStudent: 'নতুন ছাত্রছাত্রী',
@@ -91,12 +103,17 @@ export const translations = {
     editButton: 'তথ্য বদলান',
     moveClassButton: 'ক্লাস বদলান',
     deactivateButton: 'নিষ্ক্রিয় করুন',
-    statementHeading: 'হিসাব বিবরণী (চার্জ)',
-    noChargesText: 'কোনো চার্জ পাওয়া যায়নি।',
+    statementHeading: 'হিসাব বিবরণী',
+    noChargesText: 'কোনো লেনদেন পাওয়া যায়নি।',
     chargeOpening: 'শুরুর বকেয়া',
     chargeMonthly: 'মাসিক ফি',
     chargeDiscount: 'ছাড়',
     chargeAdjustment: 'সমন্বয়',
+    paymentPrefix: 'পেমেন্ট',
+    runningBalanceShort: 'জের',
+    cancelledLabel: 'বাতিল',
+    voidButton: 'বাতিল করুন',
+    collectPaymentButton: 'ফি নিন',
     deactivateStudentTitle: 'ছাত্রছাত্রী নিষ্ক্রিয় করবেন?',
     deactivateStudentDesc:
       'নিষ্ক্রিয় করলে তিনি সক্রিয় তালিকা থেকে সরে যাবেন এবং তাঁর বকেয়া ক্লাসের মোট হিসাব থেকে বাদ যাবে।',
@@ -128,6 +145,65 @@ export const translations = {
     collectSoonDesc: 'পরবর্তী আপডেটে এখান থেকে ফি নেওয়া ও রসিদ তৈরি করা যাবে।',
     reportsSoonTitle: 'রিপোর্ট শীঘ্রই আসছে',
     reportsSoonDesc: 'মাসিক আদায়, বকেয়া তালিকা ও অন্যান্য রিপোর্ট এখানে দেখা যাবে।',
+
+    // Collect Payment & Receipts
+    collectChooseStudentTitle: 'ছাত্রছাত্রী নির্বাচন করুন',
+    collectSearchPlaceholder: 'নাম, রোল, অভিভাবক বা ফোন দিয়ে খুঁজুন...',
+    changeStudentButton: 'ছাত্রছাত্রী বদলান',
+    collectStep1Badge: 'ধাপ ১: ছাত্রছাত্রী বাছুন',
+    collectStep2Badge: 'ধাপ ২: ফি আদায়ের তথ্য',
+    amountRupeesLabel: 'টাকার পরিমাণ (₹)',
+    amountPlaceholder: 'পূর্ণ টাকা লিখুন (যেমন ৫০০)',
+    useFullDueLink: 'পুরো বকেয়া ব্যবহার করুন ({amount})',
+    fullDueChip: 'পুরো বকেয়া',
+    monthlyFeeChip: 'মাসিক ফি',
+    paymentMethodLabel: 'পেমেন্টের মাধ্যম',
+    methodCash: 'নগদ (Cash)',
+    methodUpi: 'UPI',
+    methodOther: 'অন্যান্য',
+    paymentDateLabel: 'পেমেন্টের তারিখ',
+    noteOptionalLabel: 'নোট (ঐচ্ছিক)',
+    notePlaceholder: 'যেমন: মার্চ মাসের ফি',
+    savePaymentButton: 'পেমেন্ট সংরক্ষণ করুন',
+    overpaymentTitle: 'বকেয়ার চেয়ে বেশি টাকা',
+    overpaymentDesc: 'এটি বকেয়ার চেয়ে বেশি; অতিরিক্ত টাকা অগ্রিম হিসেবে জমা থাকবে। আপনি কি এগোতে চান?',
+    lockedMonthOverrideTitle: 'লক করা মাসের তারিখ',
+    lockedMonthOverrideDesc:
+      '{month} মাস পর্যন্ত হিসাব লক করা আছে। অ্যাডমিন হিসেবে আপনি কি তাও এই পেমেন্টটি সংরক্ষণ করতে চান?',
+    recentPaymentsHeading: 'সাম্প্রতিক আদায় (সর্বশেষ ২০টি)',
+    noPaymentsYet: 'এখনো কোনো পেমেন্ট নেওয়া হয়নি।',
+    receiptTitle: 'ফি রসিদ',
+    paymentSavedHeader: 'পেমেন্ট সংরক্ষিত হয়েছে',
+    receiptNoLabel: 'রসিদ নম্বর',
+    receiptDateLabel: 'তারিখ',
+    amountInWordsLabel: 'কথায়',
+    receivedByLabel: 'আদায়কারী',
+    balanceAfterPaymentLabel: 'পেমেন্টের পর বকেয়া',
+    pendingSyncBadge: 'সিঙ্কের অপেক্ষায়',
+    savedSyncedBadge: 'সংরক্ষিত',
+    paidWatermark: 'PAID',
+    cancelledWatermark: 'CANCELLED',
+    thankYouFooter: 'ধন্যবাদ।',
+    voidReasonLabel: 'বাতিলের কারণ',
+    shareWhatsAppButton: 'WhatsApp-এ শেয়ার',
+    whatsappEditorTitle: 'WhatsApp বার্তা সম্পাদনা',
+    whatsappMessageLabel: 'বার্তার লেখা',
+    sendOnWhatsAppButton: 'WhatsApp-এ পাঠান',
+    resetToDefaultButton: 'আগের লেখায় ফিরুন',
+    copyShortButton: 'কপি',
+    copyTextButton: 'টেক্সট কপি',
+    copiedTextButton: 'কপি হয়েছে!',
+    printReceiptButton: 'প্রিন্ট / PDF সংরক্ষণ',
+    voidPaymentTitle: 'পেমেন্ট বাতিল করবেন?',
+    voidReasonInputLabel: 'বাতিল করার কারণ লিখুন',
+    voidReasonPlaceholder: 'যেমন: ভুল এন্ট্রি বা ভুল পরিমাণ',
+    voidConfirmDesc:
+      'রসিদ {id} বাতিল করলে {amount} টাকা আবার ছাত্রছাত্রী ও ক্লাসের বকেয়ায় যোগ হবে। আপনি কি নিশ্চিত?',
+    continueToConfirmButton: 'এগোতে থাকুন',
+    studentColumn: 'ছাত্রছাত্রী',
+    amountColumn: 'পরিমাণ',
+    methodColumn: 'মাধ্যম',
+    dateColumn: 'তারিখ / সময়',
 
     // Settings
     settingsTitle: 'সেটিংস',
@@ -249,6 +325,10 @@ export const translations = {
     // Auth
     loginTitle: 'Fee Manager',
     loginSubtitle: 'Sign in to your coaching center account',
+    loginWelcomeHeading: 'Welcome to Fee Manager',
+    loginWelcomeTagline: 'Collect fees, track dues and share receipts, even offline.',
+    signInHeading: 'Sign in',
+    signInSubtitle: 'Welcome back. Sign in to your coaching center account',
     emailLabel: 'Email',
     emailPlaceholder: 'name@example.com',
     passwordLabel: 'Password',
@@ -272,6 +352,11 @@ export const translations = {
     errDuplicateRoll: 'This roll number is already taken in this class.',
     errPermission: 'You do not have permission for this action.',
     errUpdateRequired: 'Please update the app. Writes are disabled.',
+    errMonthLocked: 'Records are locked up to {month}. Cannot save payment for this date.',
+    errInvalidAmount: 'Enter a whole rupee amount greater than 0.',
+    errVoidReasonRequired: 'Please enter a reason to void this payment.',
+    errAlreadyVoided: 'This payment has already been voided.',
+    errIndexRequired: 'Firestore requires an index for this query. Check the browser console for the link.',
     errGeneric: 'Something went wrong. Please try again.',
 
     // Home
@@ -292,6 +377,9 @@ export const translations = {
     allClasses: 'All Classes',
     statusPaid: 'Paid',
     statusDue: 'Due',
+    statusAdvance: 'Advance',
+    advanceLabel: 'Advance',
+    noDuesLabel: 'No dues',
     rollLabel: 'Roll',
     guardianLabel: 'Guardian',
     addStudent: 'Add Student',
@@ -314,12 +402,17 @@ export const translations = {
     editButton: 'Edit',
     moveClassButton: 'Move Class',
     deactivateButton: 'Deactivate',
-    statementHeading: 'Statement (Charges)',
-    noChargesText: 'No charges recorded yet.',
-    chargeOpening: 'Opening Dues',
-    chargeMonthly: 'Monthly Fee',
+    statementHeading: 'Statement',
+    noChargesText: 'No charges or payments recorded yet.',
+    chargeOpening: 'Opening dues',
+    chargeMonthly: 'Monthly fee',
     chargeDiscount: 'Discount',
     chargeAdjustment: 'Adjustment',
+    paymentPrefix: 'Payment',
+    runningBalanceShort: 'Bal',
+    cancelledLabel: 'Cancelled',
+    voidButton: 'Void',
+    collectPaymentButton: 'Collect payment',
     deactivateStudentTitle: 'Deactivate student?',
     deactivateStudentDesc:
       'This will remove the student from active lists and subtract their balance from the class total.',
@@ -351,6 +444,65 @@ export const translations = {
     collectSoonDesc: 'Fee collection and receipt generation will be added in the next update.',
     reportsSoonTitle: 'Coming soon',
     reportsSoonDesc: 'Monthly collection summaries and dues reports will appear here.',
+
+    // Collect Payment & Receipts
+    collectChooseStudentTitle: 'Choose a student',
+    collectSearchPlaceholder: 'Search by name, roll, guardian or phone...',
+    changeStudentButton: 'Change student',
+    collectStep1Badge: 'Step 1: Choose student',
+    collectStep2Badge: 'Step 2: Payment details',
+    amountRupeesLabel: 'Amount (₹)',
+    amountPlaceholder: 'Enter whole rupees (e.g. 500)',
+    useFullDueLink: 'Use full due ({amount})',
+    fullDueChip: 'Full due',
+    monthlyFeeChip: 'Monthly fee',
+    paymentMethodLabel: 'Method',
+    methodCash: 'Cash',
+    methodUpi: 'UPI',
+    methodOther: 'Other',
+    paymentDateLabel: 'Payment date',
+    noteOptionalLabel: 'Note (optional)',
+    notePlaceholder: 'e.g. March tuition fee',
+    savePaymentButton: 'Save Payment',
+    overpaymentTitle: 'More than current dues',
+    overpaymentDesc: 'This is more than the dues; the extra becomes an advance. Continue?',
+    lockedMonthOverrideTitle: 'Locked month warning',
+    lockedMonthOverrideDesc:
+      'Records are locked up to {month}. As an admin, do you want to override and save this payment?',
+    recentPaymentsHeading: 'Recent payments (latest 20)',
+    noPaymentsYet: 'No payments recorded yet.',
+    receiptTitle: 'Fee Receipt',
+    paymentSavedHeader: 'Payment saved',
+    receiptNoLabel: 'Receipt No',
+    receiptDateLabel: 'Payment Date',
+    amountInWordsLabel: 'In words',
+    receivedByLabel: 'Received by',
+    balanceAfterPaymentLabel: 'Balance after payment',
+    pendingSyncBadge: 'Pending sync',
+    savedSyncedBadge: 'Saved',
+    paidWatermark: 'PAID',
+    cancelledWatermark: 'CANCELLED',
+    thankYouFooter: 'Thank you.',
+    voidReasonLabel: 'Cancellation reason',
+    shareWhatsAppButton: 'Share on WhatsApp',
+    whatsappEditorTitle: 'Edit WhatsApp message',
+    whatsappMessageLabel: 'Message',
+    sendOnWhatsAppButton: 'Send on WhatsApp',
+    resetToDefaultButton: 'Reset to default',
+    copyShortButton: 'Copy',
+    copyTextButton: 'Copy text',
+    copiedTextButton: 'Copied!',
+    printReceiptButton: 'Print / Save as PDF',
+    voidPaymentTitle: 'Void payment?',
+    voidReasonInputLabel: 'Reason for voiding',
+    voidReasonPlaceholder: 'e.g. Duplicate entry or wrong amount',
+    voidConfirmDesc:
+      'Voiding receipt {id} will add {amount} back to the student and class dues. Are you sure?',
+    continueToConfirmButton: 'Continue',
+    studentColumn: 'Student',
+    amountColumn: 'Amount',
+    methodColumn: 'Method',
+    dateColumn: 'Date / Time',
 
     // Settings
     settingsTitle: 'Settings',
@@ -475,6 +627,13 @@ export function getFriendlyErrorMessage(err: unknown, lang: Language): string {
   if (msg === 'DUPLICATE_ROLL') return t.errDuplicateRoll;
   if (msg === 'APP_UPDATE_REQUIRED') return t.errUpdateRequired;
   if (msg === 'NEEDS_INTERNET') return t.errNeedsInternet;
+  if (msg === 'INVALID_AMOUNT') return t.errInvalidAmount;
+  if (msg === 'VOID_REASON_REQUIRED') return t.errVoidReasonRequired;
+  if (msg === 'ALREADY_VOIDED') return t.errAlreadyVoided;
+  if (msg.startsWith('MONTH_LOCKED:')) {
+    const lockedMonth = msg.split(':')[1] || '';
+    return t.errMonthLocked.replace('{month}', lockedMonth);
+  }
 
   switch (code) {
     case 'auth/invalid-email':
@@ -493,6 +652,8 @@ export function getFriendlyErrorMessage(err: unknown, lang: Language): string {
       return t.errWeakPassword;
     case 'permission-denied':
       return t.errPermission;
+    case 'failed-precondition':
+      return t.errIndexRequired;
     default:
       return t.errGeneric;
   }

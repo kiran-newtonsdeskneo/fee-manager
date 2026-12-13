@@ -15,7 +15,10 @@ import { ConfirmDialog } from './components/ConfirmDialog';
 import { MoveClassModal } from './components/MoveClassModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { PWAUpdateBanner } from './components/PWAUpdateBanner';
+import { ReceiptModal } from './components/ReceiptModal';
 import { SyncStatusBar } from './components/SyncStatusBar';
+import { VoidPaymentModal } from './components/VoidPaymentModal';
+import { WhatsAppShareModal } from './components/WhatsAppShareModal';
 import {
   clearOfflineData,
   getLastSyncedAt,
@@ -26,8 +29,9 @@ import {
   requestPersistentStorage,
   subscribeAppConfig,
   subscribeAuthState,
+  subscribeCharges,
   subscribeClasses,
-  subscribeLedgerSyncWatchers,
+  subscribePayments,
   subscribeStudents,
   subscribeUserProfile,
   subscribeUsers,
@@ -35,6 +39,7 @@ import {
 } from './data/ops';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { getFriendlyErrorMessage, translations } from './i18n/translations';
+import { CollectScreen } from './screens/CollectScreen';
 import { HomeScreen } from './screens/HomeScreen';
 import { InitialSyncScreen } from './screens/InitialSyncScreen';
 import { LoginScreen } from './screens/LoginScreen';
@@ -46,8 +51,10 @@ import { StudentsScreen } from './screens/StudentsScreen';
 import {
   APP_VERSION,
   AppConfigDoc,
+  ChargeDoc,
   ClassDoc,
   Language,
+  PaymentDoc,
   StudentDoc,
   TabKey,
   UserDoc,
@@ -104,8 +111,9 @@ export default function App() {
   const [appConfig, setAppConfig] = useState<AppConfigDoc | null>(null);
   const [classes, setClasses] = useState<ClassDoc[]>([]);
   const [students, setStudents] = useState<StudentDoc[]>([]);
+  const [charges, setCharges] = useState<ChargeDoc[]>([]);
+  const [payments, setPayments] = useState<PaymentDoc[]>([]);
   const [users, setUsers] = useState<UserDoc[]>([]);
-  const [ledgerPendingIds, setLedgerPendingIds] = useState<string[]>([]);
   const [dataLoading, setDataLoading] = useState(true);
   const [dataError, setDataError] = useState<string | null>(null);
   const [refreshingVersion, setRefreshingVersion] = useState(false);
@@ -119,6 +127,11 @@ export default function App() {
   const [detailExpanded, setDetailExpanded] = useState(false);
   const [moveModalStudent, setMoveModalStudent] = useState<StudentDoc | null>(null);
   const [confirmSidebarLogout, setConfirmSidebarLogout] = useState(false);
+  const [collectPreselectStudentId, setCollectPreselectStudentId] = useState<string | null>(null);
+  const [activeReceipt, setActiveReceipt] = useState<PaymentDoc | null>(null);
+  const [receiptJustSaved, setReceiptJustSaved] = useState(false);
+  const [whatsAppTarget, setWhatsAppTarget] = useState<PaymentDoc | null>(null);
+  const [voidTarget, setVoidTarget] = useState<PaymentDoc | null>(null);
 
   const navigateTo = useCallback(
     (next: HashRouteState, options?: { replace?: boolean }) => {
@@ -175,8 +188,14 @@ export default function App() {
         setProfileLoading(false);
         setClasses([]);
         setStudents([]);
+        setCharges([]);
+        setPayments([]);
         setUsers([]);
-        setLedgerPendingIds([]);
+        setActiveReceipt(null);
+        setReceiptJustSaved(false);
+        setWhatsAppTarget(null);
+        setVoidTarget(null);
+        setCollectPreselectStudentId(null);
         setAppConfig(null);
         setLastSyncedAt(null);
         setSyncState({ phase: 'done' });
@@ -295,17 +314,28 @@ export default function App() {
 
     const classIds = userProfile.classIds || [];
 
-    const unsubLedger = subscribeLedgerSyncWatchers(
+    const unsubCharges = subscribeCharges(
       userProfile.role,
       classIds,
       userProfile.studentId,
-      (ids) => setLedgerPendingIds(ids),
+      (list) => setCharges(list),
+      (err) => setDataError(getFriendlyErrorMessage(err, lang))
+    );
+
+    const unsubPayments = subscribePayments(
+      userProfile.role,
+      classIds,
+      userProfile.studentId,
+      (list) => setPayments(list),
       (err) => setDataError(getFriendlyErrorMessage(err, lang))
     );
 
     if (userProfile.role === 'student') {
       setDataLoading(false);
-      return () => unsubLedger();
+      return () => {
+        unsubCharges();
+        unsubPayments();
+      };
     }
 
     setDataLoading(true);
@@ -358,7 +388,8 @@ export default function App() {
     }
 
     return () => {
-      unsubLedger();
+      unsubCharges();
+      unsubPayments();
       unsubClasses();
       unsubStudents();
       unsubUsers();
@@ -374,7 +405,13 @@ export default function App() {
   ]);
 
   const pendingCount = useMemo(() => {
-    const ids = new Set<string>(ledgerPendingIds);
+    const ids = new Set<string>();
+    charges.forEach((c) => {
+      if (c.hasPendingWrites) ids.add(`chg:${c.id}`);
+    });
+    payments.forEach((p) => {
+      if (p.hasPendingWrites) ids.add(`pay:${p.id}`);
+    });
     classes.forEach((c) => {
       if (c.hasPendingWrites) ids.add(`cls:${c.id}`);
     });
@@ -388,7 +425,7 @@ export default function App() {
       ids.add('cfg:appConfig');
     }
     return ids.size;
-  }, [ledgerPendingIds, classes, students, users, appConfig?.hasPendingWrites]);
+  }, [charges, payments, classes, students, users, appConfig?.hasPendingWrites]);
 
   // Firebase not configured state
   if (!configured) {
@@ -572,12 +609,40 @@ export default function App() {
   };
 
   const handleSwitchTab = (tab: TabKey) => {
+    if (tab !== 'collect') {
+      setCollectPreselectStudentId(null);
+    }
     navigateTo({
       activeTab: tab,
       selectedClassId: tab === 'students' ? selectedClassId : 'all',
       studentView: { mode: 'list' },
     });
   };
+
+  const liveReceipt = activeReceipt
+    ? payments.find((p) => p.id === activeReceipt.id) || activeReceipt
+    : null;
+  const receiptStudent = liveReceipt
+    ? students.find((s) => s.id === liveReceipt.studentId) || null
+    : null;
+  const receiptClass = liveReceipt
+    ? classes.find((c) => c.id === (receiptStudent?.classId || liveReceipt.classId)) || null
+    : null;
+  const receiptReceivedBy = liveReceipt
+    ? users.find((u) => u.id === liveReceipt.createdBy)?.name ||
+      (liveReceipt.createdBy === userProfile.id ? userProfile.name : liveReceipt.createdBy)
+    : '';
+
+  const liveWhatsAppPayment = whatsAppTarget
+    ? payments.find((p) => p.id === whatsAppTarget.id) || whatsAppTarget
+    : null;
+  const whatsAppStudent = liveWhatsAppPayment
+    ? students.find((s) => s.id === liveWhatsAppPayment.studentId) || null
+    : null;
+  const whatsAppClass = liveWhatsAppPayment
+    ? classes.find((c) => c.id === (whatsAppStudent?.classId || liveWhatsAppPayment.classId)) ||
+      null
+    : null;
 
   const handleSyncNow = async () => {
     const syncedAt = await performInitialSync(userProfile);
@@ -613,7 +678,8 @@ export default function App() {
       : '';
 
   return (
-    <div className="min-h-screen bg-slate-50 pb-24 lg:pb-0 overflow-x-hidden">
+    <>
+      <div className="app-shell-nonprint min-h-screen bg-slate-50 pb-24 lg:pb-0 overflow-x-hidden">
       {/* Desktop Fixed Left Sidebar (240px) */}
       <aside className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:flex lg:w-[240px] lg:flex-col lg:border-r lg:border-slate-200 lg:bg-white">
         <div className="flex h-14 items-center gap-2.5 border-b border-slate-100 px-4">
@@ -712,6 +778,7 @@ export default function App() {
               role={userProfile.role}
               classes={classes}
               students={students}
+              payments={payments}
               loading={dataLoading}
               onSelectClass={handleOpenClassFromHome}
               onOpenSettings={() => handleSwitchTab('settings')}
@@ -778,6 +845,9 @@ export default function App() {
                     uid={userProfile.id}
                     student={selectedStudent}
                     classDoc={classes.find((c) => c.id === selectedStudent.classId)}
+                    charges={charges}
+                    payments={payments}
+                    loadingLedger={dataLoading}
                     isSidePanel={!detailExpanded}
                     isExpanded={detailExpanded}
                     onToggleExpand={() => setDetailExpanded((prev) => !prev)}
@@ -800,6 +870,20 @@ export default function App() {
                       })
                     }
                     onMoveClass={() => setMoveModalStudent(selectedStudent)}
+                    onCollectPayment={() => {
+                      setCollectPreselectStudentId(selectedStudent.id);
+                      navigateTo({
+                        activeTab: 'collect',
+                        selectedClassId: 'all',
+                        studentView: { mode: 'list' },
+                      });
+                    }}
+                    onOpenReceipt={(p) => {
+                      setReceiptJustSaved(false);
+                      setActiveReceipt(p);
+                    }}
+                    onShareWhatsApp={(p) => setWhatsAppTarget(p)}
+                    onVoidPayment={(p) => setVoidTarget(p)}
                     onDeactivated={() =>
                       navigateTo(
                         {
@@ -879,7 +963,28 @@ export default function App() {
           )}
 
           {activeTab === 'collect' && (
-            <PlaceholderScreen title={t.collectSoonTitle} description={t.collectSoonDesc} />
+            <CollectScreen
+              lang={lang}
+              role={userProfile.role}
+              uid={userProfile.id}
+              classes={classes}
+              students={students}
+              payments={payments}
+              appConfig={appConfig}
+              loading={dataLoading}
+              preselectedStudentId={collectPreselectStudentId}
+              onClearPreselected={() => setCollectPreselectStudentId(null)}
+              onPaymentCreated={(created) => {
+                setCollectPreselectStudentId(null);
+                setReceiptJustSaved(true);
+                setActiveReceipt(created);
+              }}
+              onOpenReceipt={(p) => {
+                setReceiptJustSaved(false);
+                setActiveReceipt(p);
+              }}
+              onShareWhatsApp={(p) => setWhatsAppTarget(p)}
+            />
           )}
 
           {activeTab === 'reports' && (
@@ -955,6 +1060,45 @@ export default function App() {
         }}
         onCancel={() => setConfirmSidebarLogout(false)}
       />
-    </div>
+      </div>
+
+      <ReceiptModal
+        open={Boolean(liveReceipt)}
+        lang={lang}
+        payment={liveReceipt}
+        student={receiptStudent}
+        classDoc={receiptClass}
+        appConfig={appConfig}
+        receivedByName={receiptReceivedBy}
+        justSaved={receiptJustSaved}
+        onClose={() => {
+          setActiveReceipt(null);
+          setReceiptJustSaved(false);
+        }}
+        onShareWhatsApp={(p) => setWhatsAppTarget(p)}
+      />
+
+      <WhatsAppShareModal
+        open={Boolean(liveWhatsAppPayment)}
+        lang={lang}
+        payment={liveWhatsAppPayment}
+        student={whatsAppStudent}
+        classDoc={whatsAppClass}
+        appConfig={appConfig}
+        onClose={() => setWhatsAppTarget(null)}
+      />
+
+      <VoidPaymentModal
+        open={Boolean(voidTarget)}
+        lang={lang}
+        role={userProfile.role}
+        uid={userProfile.id}
+        payment={voidTarget}
+        studentName={
+          voidTarget ? students.find((s) => s.id === voidTarget.studentId)?.name : undefined
+        }
+        onClose={() => setVoidTarget(null)}
+      />
+    </>
   );
 }

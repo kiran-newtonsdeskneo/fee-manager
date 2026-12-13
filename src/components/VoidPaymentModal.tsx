@@ -1,0 +1,175 @@
+import React, { useEffect, useState } from 'react';
+import { X } from 'lucide-react';
+import { voidPayment } from '../data/ops';
+import { formatRupees, getFriendlyErrorMessage, translations } from '../i18n/translations';
+import { Language, PaymentDoc, UserRole } from '../types';
+import { ConfirmDialog } from './ConfirmDialog';
+
+interface VoidPaymentModalProps {
+  open: boolean;
+  lang: Language;
+  role: UserRole;
+  uid: string;
+  payment: PaymentDoc | null;
+  studentName?: string;
+  onClose: () => void;
+  onVoided?: () => void;
+}
+
+export const VoidPaymentModal: React.FC<VoidPaymentModalProps> = ({
+  open,
+  lang,
+  role,
+  uid,
+  payment,
+  studentName,
+  onClose,
+  onVoided,
+}) => {
+  const t = translations[lang];
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setReason('');
+      setError(null);
+      setConfirmOpen(false);
+      setSaving(false);
+    }
+  }, [open, payment?.id]);
+
+  useEffect(() => {
+    if (!open || confirmOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, confirmOpen, onClose]);
+
+  if (!open || !payment || role !== 'admin') return null;
+
+  const handleFormSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reason.trim()) {
+      setError(t.errVoidReasonRequired);
+      return;
+    }
+    setError(null);
+    setConfirmOpen(true);
+  };
+
+  const handleConfirmVoid = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      await voidPayment({
+        payment,
+        reason,
+        studentName,
+        byUid: uid,
+        role,
+      });
+      setConfirmOpen(false);
+      onVoided?.();
+      onClose();
+    } catch (err) {
+      setConfirmOpen(false);
+      setError(getFriendlyErrorMessage(err, lang));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const confirmDesc = t.voidConfirmDesc
+    .replace('{id}', payment.id)
+    .replace('{amount}', formatRupees(payment.amount));
+
+  return (
+    <>
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+        role="dialog"
+        aria-modal="true"
+        aria-label={t.voidPaymentTitle}
+      >
+        <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="text-xl font-bold text-slate-900">{t.voidPaymentTitle}</h3>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={t.closeButton}
+              className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+
+          <div className="mt-3 rounded-xl bg-slate-50 border border-slate-200 px-4 py-3 text-base">
+            <p className="font-bold text-slate-900 tabular-nums">
+              {payment.id} · {formatRupees(payment.amount)}
+            </p>
+            {studentName && <p className="text-slate-600">{studentName}</p>}
+          </div>
+
+          {error && (
+            <div
+              role="alert"
+              className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-base font-medium text-red-700"
+            >
+              {error}
+            </div>
+          )}
+
+          <form onSubmit={handleFormSubmit} className="mt-4 space-y-4">
+            <div>
+              <label htmlFor="void-reason" className="block text-base font-semibold text-slate-800">
+                {t.voidReasonInputLabel} *
+              </label>
+              <textarea
+                id="void-reason"
+                rows={3}
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder={t.voidReasonPlaceholder}
+                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-base text-slate-900 placeholder:text-slate-400 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/30"
+              />
+            </div>
+
+            <div className="flex gap-3">
+              <button
+                type="button"
+                onClick={onClose}
+                className="flex-1 min-h-[48px] rounded-xl border border-slate-200 bg-white px-4 py-3 text-base font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+              >
+                {t.cancelButton}
+              </button>
+              <button
+                type="submit"
+                className="flex-1 min-h-[48px] rounded-xl bg-red-600 px-4 py-3 text-base font-bold text-white hover:bg-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:ring-offset-2"
+              >
+                {t.continueToConfirmButton}
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <ConfirmDialog
+        open={confirmOpen}
+        title={t.voidPaymentTitle}
+        description={confirmDesc}
+        confirmLabel={t.voidButton}
+        cancelLabel={t.cancelButton}
+        destructive
+        loading={saving}
+        onConfirm={() => void handleConfirmVoid()}
+        onCancel={() => setConfirmOpen(false)}
+      />
+    </>
+  );
+};
