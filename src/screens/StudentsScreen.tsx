@@ -1,0 +1,320 @@
+import React, { useMemo, useState } from 'react';
+import { Plus, Search, Users } from 'lucide-react';
+import { ListSkeleton } from '../components/Skeletons';
+import { SyncBadge } from '../components/SyncBadge';
+import { formatRupees, translations } from '../i18n/translations';
+import { ClassDoc, Language, StudentDoc, UserRole } from '../types';
+
+interface StudentsScreenProps {
+  lang: Language;
+  role: UserRole;
+  classes: ClassDoc[];
+  students: StudentDoc[];
+  loading: boolean;
+  selectedClassId: string;
+  selectedStudentId?: string | null;
+  onSelectClassId: (classId: string) => void;
+  onOpenStudent: (studentId: string) => void;
+  onAddStudent: () => void;
+}
+
+export const StudentsScreen: React.FC<StudentsScreenProps> = ({
+  lang,
+  role,
+  classes,
+  students,
+  loading,
+  selectedClassId,
+  selectedStudentId,
+  onSelectClassId,
+  onOpenStudent,
+  onAddStudent,
+}) => {
+  const t = translations[lang];
+  const [search, setSearch] = useState('');
+
+  const activeClasses = useMemo(() => classes.filter((c) => c.active), [classes]);
+
+  const classMap = useMemo(() => {
+    const m = new Map<string, ClassDoc>();
+    classes.forEach((c) => m.set(c.id, c));
+    return m;
+  }, [classes]);
+
+  const filteredStudents = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return students
+      .filter((s) => {
+        if (selectedClassId !== 'all' && s.classId !== selectedClassId) {
+          return false;
+        }
+        if (!q) return true;
+        return (
+          s.name.toLowerCase().includes(q) ||
+          s.guardianName.toLowerCase().includes(q) ||
+          s.phone.toLowerCase().includes(q) ||
+          s.roll.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => {
+        const rollA = Number(a.roll);
+        const rollB = Number(b.roll);
+        if (Number.isFinite(rollA) && Number.isFinite(rollB) && rollA !== rollB) {
+          return rollA - rollB;
+        }
+        return a.name.localeCompare(b.name);
+      });
+  }, [students, selectedClassId, search]);
+
+  return (
+    <div className="space-y-4 pb-20 lg:pb-6">
+      {role === 'teacher' && (
+        <div className="rounded-xl bg-slate-100 px-3.5 py-2 text-base font-medium text-slate-700">
+          {t.readOnlyBadge}
+        </div>
+      )}
+
+      {/* Toolbar: stacked on mobile/tablet, unified toolbar on desktop */}
+      <div className="flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between lg:rounded-2xl lg:bg-white lg:p-3.5 lg:shadow-sm lg:border lg:border-slate-100">
+        <div className="relative w-full lg:max-w-xs">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={t.searchPlaceholder}
+            className="w-full min-h-[48px] rounded-2xl border border-slate-200 bg-white pl-11 pr-4 py-2.5 text-base text-slate-900 placeholder:text-slate-400 shadow-sm lg:min-h-[44px] lg:rounded-xl lg:shadow-none focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
+          />
+        </div>
+
+        <div className="flex items-center gap-2 overflow-x-auto pb-1 lg:flex-1 lg:flex-wrap lg:overflow-visible lg:pb-0">
+          <button
+            type="button"
+            onClick={() => onSelectClassId('all')}
+            className={`min-h-[44px] shrink-0 rounded-xl px-4 py-2 text-base font-semibold transition whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-1 ${
+              selectedClassId === 'all'
+                ? 'bg-[#00C896] text-white shadow-sm'
+                : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            {t.allClasses}
+          </button>
+
+          {activeClasses.map((cls) => (
+            <button
+              key={cls.id}
+              type="button"
+              onClick={() => onSelectClassId(cls.id)}
+              className={`min-h-[44px] shrink-0 rounded-xl px-4 py-2 text-base font-semibold transition whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-1 ${
+                selectedClassId === cls.id
+                  ? 'bg-[#00C896] text-white shadow-sm'
+                  : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              {cls.name}
+            </button>
+          ))}
+        </div>
+
+        {role === 'admin' && activeClasses.length > 0 && (
+          <button
+            type="button"
+            onClick={onAddStudent}
+            className="hidden lg:inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl bg-[#00C896] px-4 py-2 text-base font-bold text-white shadow-sm hover:bg-[#00b386] active:scale-[0.98] transition whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2"
+          >
+            <Plus className="h-5 w-5" />
+            <span>{t.addStudent}</span>
+          </button>
+        )}
+      </div>
+
+      {loading ? (
+        <ListSkeleton />
+      ) : filteredStudents.length === 0 ? (
+        <div className="rounded-2xl bg-white p-8 text-center shadow-sm border border-slate-100">
+          <Users className="mx-auto h-10 w-10 text-slate-300" />
+          <h3 className="mt-3 text-lg font-bold text-slate-800">{t.noStudentsTitle}</h3>
+          <p className="mt-1 text-base text-slate-600">{t.noStudentsDesc}</p>
+        </div>
+      ) : (
+        <>
+          {/* Mobile & Tablet Card List */}
+          <div className="space-y-2.5 lg:hidden">
+            {filteredStudents.map((student) => {
+              const cls = classMap.get(student.classId);
+              const isPaid = student.balance <= 0;
+
+              return (
+                <button
+                  key={student.id}
+                  type="button"
+                  onClick={() => onOpenStudent(student.id)}
+                  className="flex w-full min-h-[76px] items-center justify-between gap-3 rounded-2xl bg-white px-4 py-3.5 text-left shadow-sm border border-slate-100 hover:border-emerald-200 active:scale-[0.99] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <p className="truncate text-lg font-bold text-slate-900">{student.name}</p>
+                      <SyncBadge hasPendingWrites={student.hasPendingWrites} lang={lang} />
+                    </div>
+                    <p className="mt-0.5 truncate text-base text-slate-600">
+                      {student.guardianName}
+                      <span className="mx-1.5 text-slate-300">·</span>
+                      <span className="tabular-nums">
+                        {t.rollLabel} {student.roll}
+                      </span>
+                      {selectedClassId === 'all' && cls ? (
+                        <>
+                          <span className="mx-1.5 text-slate-300">·</span>
+                          <span>{cls.name}</span>
+                        </>
+                      ) : null}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-col items-end gap-1 shrink-0">
+                    <span
+                      className={`text-lg font-bold tabular-nums ${
+                        isPaid ? 'text-emerald-700' : 'text-red-600'
+                      }`}
+                    >
+                      {formatRupees(student.balance)}
+                    </span>
+                    <span
+                      className={`inline-block rounded-lg px-2.5 py-0.5 text-sm font-semibold ${
+                        isPaid ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'
+                      }`}
+                    >
+                      {isPaid ? t.statusPaid : t.statusDue}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Desktop Table */}
+          <div className="hidden lg:block rounded-2xl bg-white shadow-sm border border-slate-200 overflow-hidden">
+            <div className="max-h-[calc(100vh-220px)] overflow-auto">
+              <table className="w-full border-collapse text-left">
+                <thead className="sticky top-0 z-10 bg-slate-50 border-b border-slate-200">
+                  <tr className="text-sm font-semibold text-slate-600">
+                    <th scope="col" className="px-4 py-3.5 whitespace-nowrap">
+                      {t.rollLabel}
+                    </th>
+                    <th scope="col" className="px-4 py-3.5">
+                      {t.studentNameLabel}
+                    </th>
+                    <th scope="col" className="px-4 py-3.5">
+                      {t.guardianLabel}
+                    </th>
+                    <th scope="col" className="px-4 py-3.5 whitespace-nowrap">
+                      {t.phoneLabel}
+                    </th>
+                    <th scope="col" className="px-4 py-3.5 whitespace-nowrap">
+                      {t.classLabel}
+                    </th>
+                    <th scope="col" className="px-4 py-3.5 text-right whitespace-nowrap">
+                      {t.duesLabel}
+                    </th>
+                    <th scope="col" className="px-4 py-3.5 whitespace-nowrap">
+                      {t.statusColumn}
+                    </th>
+                    <th scope="col" className="px-4 py-3.5 text-right whitespace-nowrap">
+                      {t.actionsColumn}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-base">
+                  {filteredStudents.map((student) => {
+                    const cls = classMap.get(student.classId);
+                    const isPaid = student.balance <= 0;
+                    const isSelected = selectedStudentId === student.id;
+
+                    return (
+                      <tr
+                        key={student.id}
+                        tabIndex={0}
+                        onClick={() => onOpenStudent(student.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            onOpenStudent(student.id);
+                          }
+                        }}
+                        className={`cursor-pointer transition-colors focus-visible:outline-none focus-visible:bg-emerald-50/70 ${
+                          isSelected
+                            ? 'bg-emerald-50/70'
+                            : 'hover:bg-slate-50'
+                        }`}
+                      >
+                        <td className="px-4 py-3 font-semibold text-slate-700 tabular-nums whitespace-nowrap">
+                          {student.roll}
+                        </td>
+                        <td className="px-4 py-3 font-bold text-slate-900">
+                          <div className="flex items-center gap-1.5">
+                            <span>{student.name}</span>
+                            <SyncBadge hasPendingWrites={student.hasPendingWrites} lang={lang} />
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 text-slate-700">{student.guardianName}</td>
+                        <td className="px-4 py-3 text-slate-700 tabular-nums whitespace-nowrap">
+                          {student.phone}
+                        </td>
+                        <td className="px-4 py-3 text-slate-700 whitespace-nowrap">
+                          {cls?.name || '-'}
+                        </td>
+                        <td
+                          className={`px-4 py-3 text-right font-bold tabular-nums whitespace-nowrap ${
+                            isPaid ? 'text-emerald-700' : 'text-red-600'
+                          }`}
+                        >
+                          {formatRupees(student.balance)}
+                        </td>
+                        <td className="px-4 py-3 whitespace-nowrap">
+                          <span
+                            className={`inline-block rounded-lg px-2.5 py-0.5 text-sm font-semibold ${
+                              isPaid
+                                ? 'bg-emerald-50 text-emerald-700'
+                                : 'bg-red-50 text-red-700'
+                            }`}
+                          >
+                            {isPaid ? t.statusPaid : t.statusDue}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenStudent(student.id);
+                            }}
+                            className="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#00C896] hover:text-[#008c69] active:scale-[0.98] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+                          >
+                            {t.openAction}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* Mobile & Tablet Floating Add Button */}
+      {role === 'admin' && activeClasses.length > 0 && (
+        <button
+          type="button"
+          onClick={onAddStudent}
+          aria-label={t.addStudent}
+          className="fixed bottom-24 right-4 z-30 flex h-14 items-center gap-2 rounded-2xl bg-[#00C896] px-5 text-base font-bold text-white shadow-lg hover:bg-[#00b386] active:scale-[0.97] transition lg:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2"
+        >
+          <Plus className="h-6 w-6" />
+          <span>{t.addStudent}</span>
+        </button>
+      )}
+    </div>
+  );
+};

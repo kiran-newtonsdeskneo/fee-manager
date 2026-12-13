@@ -1,0 +1,1340 @@
+import { deleteApp, initializeApp } from 'firebase/app';
+import {
+  User,
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  signOut,
+  getAuth as getSecondaryAuth,
+} from 'firebase/auth';
+import {
+  DocumentSnapshot,
+  Unsubscribe,
+  clearIndexedDbPersistence,
+  collection,
+  doc,
+  documentId,
+  getDoc,
+  getDocFromServer,
+  getDocs,
+  getDocsFromCache,
+  getDocsFromServer,
+  increment,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  terminate,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import { getFirebaseServices, isFirebaseConfigured, resetFirebaseSingletons } from '../firebase';
+import { firebaseConfig } from '../firebaseConfig';
+import {
+  APP_VERSION,
+  AppConfigDoc,
+  ChargeDoc,
+  ClassDoc,
+  ClassDuesDiff,
+  RecalculatePreviewResult,
+  SCHEMA_VERSION,
+  StudentBalanceDiff,
+  StudentDoc,
+  UserDoc,
+  UserRole,
+} from '../types';
+
+export { isFirebaseConfigured };
+
+let writesLockedByVersion = false;
+
+export function setWritesLockedByVersion(locked: boolean): void {
+  writesLockedByVersion = locked;
+}
+
+function assertWritesAllowed(): void {
+  if (writesLockedByVersion) {
+    throw new Error('APP_UPDATE_REQUIRED');
+  }
+}
+
+function assertOnline(): void {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    throw new Error('NEEDS_INTERNET');
+  }
+}
+
+type WriteErrorListener = (err: Error) => void;
+const writeErrorListeners = new Set<WriteErrorListener>();
+
+export function subscribeWriteErrors(listener: WriteErrorListener): () => void {
+  writeErrorListeners.add(listener);
+  return () => {
+    writeErrorListeners.delete(listener);
+  };
+}
+
+function commitBatchNonBlocking(batch: ReturnType<typeof writeBatch>): void {
+  void batch.commit().catch((err) => {
+    const error = err instanceof Error ? err : new Error(String(err));
+    writeErrorListeners.forEach((fn) => fn(error));
+  });
+}
+
+export async function requestPersistentStorage(): Promise<boolean> {
+  try {
+    if (typeof navigator !== 'undefined' && navigator.storage?.persist) {
+      return await navigator.storage.persist();
+    }
+  } catch {
+    // Ignore unsupported environments
+  }
+  return false;
+}
+
+const LAST_SYNC_PREFIX = 'fm_last_synced_';
+
+export function getLastSyncedAt(uid: string): string | null {
+  try {
+    return localStorage.getItem(`${LAST_SYNC_PREFIX}${uid}`);
+  } catch {
+    return null;
+  }
+}
+
+export function setLastSyncedAt(uid: string, iso: string): void {
+  try {
+    localStorage.setItem(`${LAST_SYNC_PREFIX}${uid}`, iso);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function clearLastSyncedAt(uid: string): void {
+  try {
+    localStorage.removeItem(`${LAST_SYNC_PREFIX}${uid}`);
+  } catch {
+    // ignore
+  }
+}
+
+export async function clearOfflineData(uid: string): Promise<void> {
+  clearLastSyncedAt(uid);
+  if (!isFirebaseConfigured()) return;
+  const { auth, db } = getFirebaseServices();
+  try {
+    await signOut(auth);
+  } catch {
+    // ignore
+  }
+  try {
+    await terminate(db);
+    await clearIndexedDbPersistence(db);
+  } finally {
+    resetFirebaseSingletons();
+  }
+}
+
+export function generateId(): string {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  const bytes = new Uint8Array(20);
+  crypto.getRandomValues(bytes);
+  let out = '';
+  for (let i = 0; i < bytes.length; i++) {
+    out += alphabet[bytes[i] % alphabet.length];
+  }
+  return out;
+}
+
+export function generateReceiptId(date = new Date()): string {
+  const yy = String(date.getFullYear()).slice(-2);
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  const dd = String(date.getDate()).padStart(2, '0');
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = new Uint8Array(4);
+  crypto.getRandomValues(bytes);
+  let suffix = '';
+  for (let i = 0; i < 4; i++) {
+    suffix += chars[bytes[i] % chars.length];
+  }
+  return `R-${yy}${mm}${dd}-${suffix}`;
+}
+
+export function generateMonthlyChargeId(studentId: string, yyyyMm: string): string {
+  return `${studentId}_${yyyyMm}`;
+}
+
+function toIntMoney(value: number | string): number {
+  const parsed = typeof value === 'number' ? value : Number(String(value).trim());
+  if (!Number.isFinite(parsed)) return 0;
+  return Math.round(parsed);
+}
+
+function chunkArray<T>(items: T[], size: number): T[][] {
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    chunks.push(items.slice(i, i + size));
+  }
+  return chunks;
+}
+
+function addAuditLogToBatch(
+  batch: ReturnType<typeof writeBatch>,
+  params: {
+    action: string;
+    entity: string;
+    entityId: string;
+    summary: string;
+    by: string;
+  }
+): void {
+  const { db } = getFirebaseServices();
+  const auditRef = doc(db, 'auditLogs', generateId());
+  batch.set(auditRef, {
+    action: params.action,
+    entity: params.entity,
+    entityId: params.entityId,
+    summary: params.summary,
+    by: params.by,
+    at: serverTimestamp(),
+    schemaVersion: SCHEMA_VERSION,
+  });
+}
+
+// ---------------- AUTH ----------------
+
+export function subscribeAuthState(callback: (user: User | null) => void): Unsubscribe {
+  if (!isFirebaseConfigured()) {
+    callback(null);
+    return () => {};
+  }
+  const { auth } = getFirebaseServices();
+  return onAuthStateChanged(auth, callback);
+}
+
+export async function getUserProfile(uid: string): Promise<UserDoc | null> {
+  const { db } = getFirebaseServices();
+  const snap = await getDoc(doc(db, 'users', uid));
+  if (!snap.exists()) return null;
+  const data = snap.data();
+  return {
+    id: snap.id,
+    name: String(data.name ?? ''),
+    email: data.email ? String(data.email) : undefined,
+    role: (data.role as UserRole) ?? 'student',
+    active: Boolean(data.active),
+    classIds: Array.isArray(data.classIds) ? data.classIds.map(String) : [],
+    studentId: data.studentId ? String(data.studentId) : undefined,
+    createdAt: data.createdAt,
+    schemaVersion: Number(data.schemaVersion ?? SCHEMA_VERSION),
+  };
+}
+
+export function subscribeUserProfile(
+  uid: string,
+  onData: (profile: UserDoc | null) => void,
+  onError: (err: Error) => void
+): Unsubscribe {
+  const { db } = getFirebaseServices();
+  return onSnapshot(
+    doc(db, 'users', uid),
+    { includeMetadataChanges: true },
+    (snap) => {
+      if (!snap.exists()) {
+        onData(null);
+        return;
+      }
+      const data = snap.data();
+      onData({
+        id: snap.id,
+        name: String(data.name ?? ''),
+        email: data.email ? String(data.email) : undefined,
+        role: (data.role as UserRole) ?? 'student',
+        active: Boolean(data.active),
+        classIds: Array.isArray(data.classIds) ? data.classIds.map(String) : [],
+        studentId: data.studentId ? String(data.studentId) : undefined,
+        createdAt: data.createdAt,
+        schemaVersion: Number(data.schemaVersion ?? SCHEMA_VERSION),
+        hasPendingWrites: snap.metadata.hasPendingWrites,
+      });
+    },
+    (error) => onError(error)
+  );
+}
+
+export async function loginWithEmail(email: string, password: string): Promise<UserDoc> {
+  assertOnline();
+  const { auth } = getFirebaseServices();
+  const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+  const profile = await getUserProfile(cred.user.uid);
+  if (!profile || !profile.active) {
+    await signOut(auth);
+    throw new Error('ACCOUNT_NOT_ACTIVE');
+  }
+  void requestPersistentStorage();
+  return profile;
+}
+
+export async function logoutUser(): Promise<void> {
+  if (!isFirebaseConfigured()) return;
+  const { auth } = getFirebaseServices();
+  await signOut(auth);
+}
+
+// ---------------- FIRST-LOGIN INITIAL SYNC ----------------
+
+async function safeGetDocsServerOrCache(q: ReturnType<typeof query> | ReturnType<typeof collection>) {
+  try {
+    return await getDocsFromServer(q);
+  } catch (err) {
+    const code =
+      err && typeof err === 'object' && 'code' in err ? String((err as { code: string }).code) : '';
+    if (code === 'permission-denied') {
+      throw err;
+    }
+    return await getDocs(q);
+  }
+}
+
+export async function performInitialSync(
+  profile: UserDoc,
+  onProgress?: (completed: number, total: number) => void
+): Promise<string> {
+  assertOnline();
+  const { db } = getFirebaseServices();
+
+  const tasks: Array<() => Promise<unknown>> = [];
+
+  tasks.push(async () => {
+    try {
+      await getDocFromServer(doc(db, 'settings', 'appConfig'));
+    } catch {
+      await getDoc(doc(db, 'settings', 'appConfig'));
+    }
+  });
+
+  if (profile.role === 'admin') {
+    const coreCollections = ['classes', 'students', 'charges', 'payments', 'users', 'auditLogs'];
+    coreCollections.forEach((colName) => {
+      tasks.push(() => safeGetDocsServerOrCache(collection(db, colName)));
+    });
+
+    const secondaryCollections = ['teachers', 'classLogs', 'teacherPayments'];
+    secondaryCollections.forEach((colName) => {
+      tasks.push(async () => {
+        try {
+          await safeGetDocsServerOrCache(collection(db, colName));
+        } catch (err) {
+          const code =
+            err && typeof err === 'object' && 'code' in err
+              ? String((err as { code: string }).code)
+              : '';
+          if (code !== 'permission-denied') throw err;
+        }
+      });
+    });
+  } else if (profile.role === 'teacher') {
+    const uniqueIds = Array.from(new Set((profile.classIds || []).filter(Boolean)));
+    const chunks = chunkArray(uniqueIds, 30);
+    chunks.forEach((chunk) => {
+      tasks.push(() =>
+        safeGetDocsServerOrCache(query(collection(db, 'classes'), where(documentId(), 'in', chunk)))
+      );
+      tasks.push(() =>
+        safeGetDocsServerOrCache(query(collection(db, 'students'), where('classId', 'in', chunk)))
+      );
+      tasks.push(() =>
+        safeGetDocsServerOrCache(query(collection(db, 'charges'), where('classId', 'in', chunk)))
+      );
+      tasks.push(() =>
+        safeGetDocsServerOrCache(query(collection(db, 'payments'), where('classId', 'in', chunk)))
+      );
+    });
+  } else if (profile.role === 'student' && profile.studentId) {
+    const sid = profile.studentId;
+    tasks.push(() => getDocFromServer(doc(db, 'students', sid)).catch(() => getDoc(doc(db, 'students', sid))));
+    tasks.push(() =>
+      safeGetDocsServerOrCache(query(collection(db, 'charges'), where('studentId', '==', sid)))
+    );
+    tasks.push(() =>
+      safeGetDocsServerOrCache(query(collection(db, 'payments'), where('studentId', '==', sid)))
+    );
+  }
+
+  const total = tasks.length;
+  let completed = 0;
+  onProgress?.(0, total);
+
+  for (const runTask of tasks) {
+    await runTask();
+    completed += 1;
+    onProgress?.(completed, total);
+  }
+
+  const syncedAt = new Date().toISOString();
+  setLastSyncedAt(profile.id, syncedAt);
+  void requestPersistentStorage();
+  return syncedAt;
+}
+
+// ---------------- SETTINGS / APP CONFIG ----------------
+
+function mapAppConfigSnap(snap: DocumentSnapshot): AppConfigDoc {
+  const hasPendingWrites = snap.metadata.hasPendingWrites;
+  if (!snap.exists()) {
+    setWritesLockedByVersion(false);
+    return {
+      instituteName: '',
+      address: '',
+      phone: '',
+      minVersion: APP_VERSION,
+      lockedUntilMonth: '',
+      schemaVersion: SCHEMA_VERSION,
+      hasPendingWrites,
+    };
+  }
+  const data = snap.data() as Record<string, unknown>;
+  const minVersion = Number.isFinite(Number(data.minVersion))
+    ? Math.round(Number(data.minVersion))
+    : APP_VERSION;
+  setWritesLockedByVersion(APP_VERSION < minVersion);
+  return {
+    instituteName: String(data.instituteName ?? ''),
+    address: String(data.address ?? ''),
+    phone: String(data.phone ?? ''),
+    minVersion,
+    lockedUntilMonth: String(data.lockedUntilMonth ?? ''),
+    schemaVersion: Number(data.schemaVersion ?? SCHEMA_VERSION),
+    hasPendingWrites,
+  };
+}
+
+export function subscribeAppConfig(
+  onData: (config: AppConfigDoc) => void,
+  onError: (err: Error) => void
+): Unsubscribe {
+  const { db } = getFirebaseServices();
+  return onSnapshot(
+    doc(db, 'settings', 'appConfig'),
+    { includeMetadataChanges: true },
+    (snap) => {
+      onData(mapAppConfigSnap(snap));
+    },
+    (error) => onError(error)
+  );
+}
+
+export async function refreshAppConfigFromServer(): Promise<AppConfigDoc> {
+  assertOnline();
+  const { db } = getFirebaseServices();
+  const snap = await getDocFromServer(doc(db, 'settings', 'appConfig'));
+  return mapAppConfigSnap(snap);
+}
+
+export async function saveAppConfig(input: {
+  instituteName: string;
+  address: string;
+  phone: string;
+  currentConfig?: AppConfigDoc | null;
+  byUid: string;
+}): Promise<void> {
+  assertWritesAllowed();
+  const { db } = getFirebaseServices();
+  const batch = writeBatch(db);
+  const configRef = doc(db, 'settings', 'appConfig');
+
+  batch.set(
+    configRef,
+    {
+      instituteName: input.instituteName.trim(),
+      address: input.address.trim(),
+      phone: input.phone.trim(),
+      minVersion: input.currentConfig?.minVersion ?? APP_VERSION,
+      lockedUntilMonth: input.currentConfig?.lockedUntilMonth ?? '',
+      schemaVersion: SCHEMA_VERSION,
+    },
+    { merge: true }
+  );
+
+  addAuditLogToBatch(batch, {
+    action: 'update',
+    entity: 'settings',
+    entityId: 'appConfig',
+    summary: `Updated institute profile (${input.instituteName.trim()})`,
+    by: input.byUid,
+  });
+
+  commitBatchNonBlocking(batch);
+  await Promise.resolve();
+}
+
+// ---------------- CLASSES ----------------
+
+function mapClassDoc(
+  id: string,
+  data: Record<string, unknown>,
+  hasPendingWrites: boolean
+): ClassDoc {
+  return {
+    id,
+    name: String(data.name ?? ''),
+    defaultMonthlyFee: toIntMoney(Number(data.defaultMonthlyFee ?? 0)),
+    active: Boolean(data.active),
+    studentCount: Math.round(Number(data.studentCount ?? 0)),
+    totalDues: toIntMoney(Number(data.totalDues ?? 0)),
+    createdAt: data.createdAt,
+    schemaVersion: Number(data.schemaVersion ?? SCHEMA_VERSION),
+    hasPendingWrites,
+  };
+}
+
+export function subscribeClasses(
+  role: UserRole,
+  classIds: string[],
+  onData: (classes: ClassDoc[]) => void,
+  onError: (err: Error) => void
+): Unsubscribe {
+  const { db } = getFirebaseServices();
+
+  if (role === 'teacher') {
+    const uniqueIds = Array.from(new Set(classIds.filter(Boolean)));
+    if (uniqueIds.length === 0) {
+      onData([]);
+      return () => {};
+    }
+    const chunks = chunkArray(uniqueIds, 30);
+    const chunkMap = new Map<number, ClassDoc[]>();
+    const unsubs = chunks.map((chunk, idx) => {
+      const q = query(collection(db, 'classes'), where(documentId(), 'in', chunk));
+      return onSnapshot(
+        q,
+        { includeMetadataChanges: true },
+        (snap) => {
+          const list = snap.docs
+            .map((d) => mapClassDoc(d.id, d.data(), d.metadata.hasPendingWrites))
+            .filter((c) => c.active);
+          chunkMap.set(idx, list);
+          const merged = Array.from(chunkMap.values())
+            .flat()
+            .sort((a, b) => a.name.localeCompare(b.name));
+          onData(merged);
+        },
+        (err) => onError(err)
+      );
+    });
+    return () => unsubs.forEach((u) => u());
+  }
+
+  return onSnapshot(
+    collection(db, 'classes'),
+    { includeMetadataChanges: true },
+    (snap) => {
+      const list = snap.docs
+        .map((d) => mapClassDoc(d.id, d.data(), d.metadata.hasPendingWrites))
+        .sort((a, b) => a.name.localeCompare(b.name));
+      onData(list);
+    },
+    (err) => onError(err)
+  );
+}
+
+export async function createClass(input: {
+  name: string;
+  defaultMonthlyFee: number;
+  byUid: string;
+}): Promise<string> {
+  assertWritesAllowed();
+  const { db } = getFirebaseServices();
+  const classId = generateId();
+  const fee = toIntMoney(input.defaultMonthlyFee);
+  const name = input.name.trim();
+
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'classes', classId), {
+    name,
+    defaultMonthlyFee: fee,
+    active: true,
+    studentCount: 0,
+    totalDues: 0,
+    createdAt: serverTimestamp(),
+    schemaVersion: SCHEMA_VERSION,
+  });
+
+  addAuditLogToBatch(batch, {
+    action: 'create',
+    entity: 'class',
+    entityId: classId,
+    summary: `Created class ${name} (fee ₹${fee})`,
+    by: input.byUid,
+  });
+
+  commitBatchNonBlocking(batch);
+  await Promise.resolve();
+  return classId;
+}
+
+export async function updateClass(input: {
+  classId: string;
+  name: string;
+  defaultMonthlyFee: number;
+  byUid: string;
+}): Promise<void> {
+  assertWritesAllowed();
+  const { db } = getFirebaseServices();
+  const fee = toIntMoney(input.defaultMonthlyFee);
+  const name = input.name.trim();
+
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'classes', input.classId), {
+    name,
+    defaultMonthlyFee: fee,
+  });
+
+  addAuditLogToBatch(batch, {
+    action: 'update',
+    entity: 'class',
+    entityId: input.classId,
+    summary: `Updated class ${name} (fee ₹${fee})`,
+    by: input.byUid,
+  });
+
+  commitBatchNonBlocking(batch);
+  await Promise.resolve();
+}
+
+export async function deactivateClass(input: {
+  classId: string;
+  name: string;
+  byUid: string;
+}): Promise<void> {
+  assertWritesAllowed();
+  const { db } = getFirebaseServices();
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'classes', input.classId), {
+    active: false,
+  });
+
+  addAuditLogToBatch(batch, {
+    action: 'deactivate',
+    entity: 'class',
+    entityId: input.classId,
+    summary: `Deactivated class ${input.name}`,
+    by: input.byUid,
+  });
+
+  commitBatchNonBlocking(batch);
+  await Promise.resolve();
+}
+
+export async function reactivateClass(input: {
+  classId: string;
+  name: string;
+  byUid: string;
+}): Promise<void> {
+  assertWritesAllowed();
+  const { db } = getFirebaseServices();
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'classes', input.classId), {
+    active: true,
+  });
+
+  addAuditLogToBatch(batch, {
+    action: 'reactivate',
+    entity: 'class',
+    entityId: input.classId,
+    summary: `Reactivated class ${input.name}`,
+    by: input.byUid,
+  });
+
+  commitBatchNonBlocking(batch);
+  await Promise.resolve();
+}
+
+// ---------------- STUDENTS ----------------
+
+function mapStudentDoc(
+  id: string,
+  data: Record<string, unknown>,
+  hasPendingWrites: boolean
+): StudentDoc {
+  return {
+    id,
+    name: String(data.name ?? ''),
+    guardianName: String(data.guardianName ?? ''),
+    phone: String(data.phone ?? ''),
+    classId: String(data.classId ?? ''),
+    roll: String(data.roll ?? ''),
+    monthlyFee: toIntMoney(Number(data.monthlyFee ?? 0)),
+    balance: toIntMoney(Number(data.balance ?? 0)),
+    active: Boolean(data.active),
+    joinDate: String(data.joinDate ?? ''),
+    createdAt: data.createdAt,
+    updatedAt: data.updatedAt,
+    schemaVersion: Number(data.schemaVersion ?? SCHEMA_VERSION),
+    hasPendingWrites,
+  };
+}
+
+export function subscribeStudents(
+  role: UserRole,
+  classIds: string[],
+  onData: (students: StudentDoc[]) => void,
+  onError: (err: Error) => void
+): Unsubscribe {
+  const { db } = getFirebaseServices();
+
+  if (role === 'teacher') {
+    const uniqueIds = Array.from(new Set(classIds.filter(Boolean)));
+    if (uniqueIds.length === 0) {
+      onData([]);
+      return () => {};
+    }
+    const chunks = chunkArray(uniqueIds, 30);
+    const chunkMap = new Map<number, StudentDoc[]>();
+    const unsubs = chunks.map((chunk, idx) => {
+      const q = query(
+        collection(db, 'students'),
+        where('active', '==', true),
+        where('classId', 'in', chunk)
+      );
+      return onSnapshot(
+        q,
+        { includeMetadataChanges: true },
+        (snap) => {
+          const list = snap.docs.map((d) =>
+            mapStudentDoc(d.id, d.data(), d.metadata.hasPendingWrites)
+          );
+          chunkMap.set(idx, list);
+          const merged = Array.from(chunkMap.values())
+            .flat()
+            .sort((a, b) => a.name.localeCompare(b.name));
+          onData(merged);
+        },
+        (err) => onError(err)
+      );
+    });
+    return () => unsubs.forEach((u) => u());
+  }
+
+  const q = query(collection(db, 'students'), where('active', '==', true));
+  return onSnapshot(
+    q,
+    { includeMetadataChanges: true },
+    (snap) => {
+      const list = snap.docs
+        .map((d) => mapStudentDoc(d.id, d.data(), d.metadata.hasPendingWrites))
+        .sort((a, b) => a.name.localeCompare(b.name));
+      onData(list);
+    },
+    (err) => onError(err)
+  );
+}
+
+export function subscribeStudentCharges(
+  studentId: string,
+  onData: (charges: ChargeDoc[]) => void,
+  onError: (err: Error) => void
+): Unsubscribe {
+  const { db } = getFirebaseServices();
+  const q = query(
+    collection(db, 'charges'),
+    where('studentId', '==', studentId),
+    where('voided', '==', false)
+  );
+  return onSnapshot(
+    q,
+    { includeMetadataChanges: true },
+    (snap) => {
+      const list = snap.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          studentId: String(data.studentId ?? ''),
+          classId: String(data.classId ?? ''),
+          type: (data.type as ChargeDoc['type']) ?? 'adjustment',
+          month: data.month ? String(data.month) : undefined,
+          amount: toIntMoney(Number(data.amount ?? 0)),
+          note: String(data.note ?? ''),
+          voided: Boolean(data.voided),
+          voidReason: String(data.voidReason ?? ''),
+          createdBy: String(data.createdBy ?? ''),
+          createdAt: data.createdAt,
+          schemaVersion: Number(data.schemaVersion ?? SCHEMA_VERSION),
+          hasPendingWrites: d.metadata.hasPendingWrites,
+        } as ChargeDoc;
+      });
+      list.sort((a, b) => {
+        const aSec =
+          a.createdAt && typeof a.createdAt === 'object' && 'seconds' in a.createdAt
+            ? Number((a.createdAt as { seconds: number }).seconds)
+            : Date.now() / 1000;
+        const bSec =
+          b.createdAt && typeof b.createdAt === 'object' && 'seconds' in b.createdAt
+            ? Number((b.createdAt as { seconds: number }).seconds)
+            : Date.now() / 1000;
+        return bSec - aSec;
+      });
+      onData(list);
+    },
+    (err) => onError(err)
+  );
+}
+
+export function subscribeLedgerSyncWatchers(
+  role: UserRole,
+  classIds: string[],
+  studentId: string | undefined,
+  onPendingIds: (pendingIds: string[]) => void,
+  onError: (err: Error) => void
+): Unsubscribe {
+  const { db } = getFirebaseServices();
+  const unsubs: Unsubscribe[] = [];
+  const pendingBySource = new Map<string, string[]>();
+
+  const emit = () => {
+    const merged = Array.from(new Set(Array.from(pendingBySource.values()).flat()));
+    onPendingIds(merged);
+  };
+
+  const watchQuery = (key: string, q: ReturnType<typeof query> | ReturnType<typeof collection>) => {
+    const u = onSnapshot(
+      q,
+      { includeMetadataChanges: true },
+      (snap) => {
+        const ids = snap.docs.filter((d) => d.metadata.hasPendingWrites).map((d) => d.id);
+        pendingBySource.set(key, ids);
+        emit();
+      },
+      (err) => onError(err)
+    );
+    unsubs.push(u);
+  };
+
+  if (role === 'admin') {
+    watchQuery('charges', collection(db, 'charges'));
+    watchQuery('payments', collection(db, 'payments'));
+  } else if (role === 'teacher') {
+    const uniqueIds = Array.from(new Set(classIds.filter(Boolean)));
+    const chunks = chunkArray(uniqueIds, 30);
+    chunks.forEach((chunk, idx) => {
+      watchQuery(
+        `charges_${idx}`,
+        query(collection(db, 'charges'), where('classId', 'in', chunk))
+      );
+      watchQuery(
+        `payments_${idx}`,
+        query(collection(db, 'payments'), where('classId', 'in', chunk))
+      );
+    });
+  } else if (role === 'student' && studentId) {
+    watchQuery(
+      'charges_self',
+      query(collection(db, 'charges'), where('studentId', '==', studentId))
+    );
+    watchQuery(
+      'payments_self',
+      query(collection(db, 'payments'), where('studentId', '==', studentId))
+    );
+  }
+
+  return () => unsubs.forEach((u) => u());
+}
+
+export async function isRollTakenInClass(
+  classId: string,
+  roll: string,
+  excludeStudentId?: string
+): Promise<boolean> {
+  const { db } = getFirebaseServices();
+  const normalized = roll.trim();
+  const q = query(
+    collection(db, 'students'),
+    where('classId', '==', classId),
+    where('active', '==', true),
+    where('roll', '==', normalized)
+  );
+  const snap =
+    typeof navigator !== 'undefined' && !navigator.onLine
+      ? await getDocsFromCache(q)
+      : await getDocsFromCache(q).catch(() => getDocs(q));
+  return snap.docs.some((d) => d.id !== excludeStudentId);
+}
+
+export async function createStudent(input: {
+  name: string;
+  guardianName: string;
+  phone: string;
+  classId: string;
+  roll: string;
+  monthlyFee: number;
+  joinDate: string;
+  openingDues?: number;
+  byUid: string;
+}): Promise<string> {
+  assertWritesAllowed();
+  const { db } = getFirebaseServices();
+
+  const rollTrimmed = input.roll.trim();
+  const taken = await isRollTakenInClass(input.classId, rollTrimmed);
+  if (taken) {
+    throw new Error('DUPLICATE_ROLL');
+  }
+
+  const studentId = generateId();
+  const monthlyFee = toIntMoney(input.monthlyFee);
+  const openingDues = Math.max(0, toIntMoney(input.openingDues ?? 0));
+  const studentName = input.name.trim();
+
+  const batch = writeBatch(db);
+  const studentRef = doc(db, 'students', studentId);
+
+  batch.set(studentRef, {
+    name: studentName,
+    guardianName: input.guardianName.trim(),
+    phone: input.phone.trim(),
+    classId: input.classId,
+    roll: rollTrimmed,
+    monthlyFee,
+    balance: openingDues > 0 ? increment(openingDues) : 0,
+    active: true,
+    joinDate: input.joinDate,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    schemaVersion: SCHEMA_VERSION,
+  });
+
+  if (openingDues > 0) {
+    const chargeId = generateId();
+    batch.set(doc(db, 'charges', chargeId), {
+      studentId,
+      classId: input.classId,
+      type: 'opening',
+      amount: openingDues,
+      note: 'Opening dues',
+      voided: false,
+      voidReason: '',
+      createdBy: input.byUid,
+      createdAt: serverTimestamp(),
+      schemaVersion: SCHEMA_VERSION,
+    });
+  }
+
+  const classUpdate: Record<string, unknown> = {
+    studentCount: increment(1),
+  };
+  if (openingDues > 0) {
+    classUpdate.totalDues = increment(openingDues);
+  }
+  batch.update(doc(db, 'classes', input.classId), classUpdate);
+
+  addAuditLogToBatch(batch, {
+    action: 'create',
+    entity: 'student',
+    entityId: studentId,
+    summary:
+      openingDues > 0
+        ? `Added student ${studentName} (roll ${rollTrimmed}, opening dues ₹${openingDues})`
+        : `Added student ${studentName} (roll ${rollTrimmed})`,
+    by: input.byUid,
+  });
+
+  commitBatchNonBlocking(batch);
+  await Promise.resolve();
+  return studentId;
+}
+
+export async function updateStudent(input: {
+  studentId: string;
+  name: string;
+  guardianName: string;
+  phone: string;
+  oldClassId: string;
+  newClassId: string;
+  currentBalance: number;
+  roll: string;
+  monthlyFee: number;
+  joinDate: string;
+  byUid: string;
+}): Promise<void> {
+  assertWritesAllowed();
+  const { db } = getFirebaseServices();
+
+  const rollTrimmed = input.roll.trim();
+  const taken = await isRollTakenInClass(input.newClassId, rollTrimmed, input.studentId);
+  if (taken) {
+    throw new Error('DUPLICATE_ROLL');
+  }
+
+  const batch = writeBatch(db);
+  const monthlyFee = toIntMoney(input.monthlyFee);
+  const balance = toIntMoney(input.currentBalance);
+  const studentName = input.name.trim();
+
+  batch.update(doc(db, 'students', input.studentId), {
+    name: studentName,
+    guardianName: input.guardianName.trim(),
+    phone: input.phone.trim(),
+    classId: input.newClassId,
+    roll: rollTrimmed,
+    monthlyFee,
+    joinDate: input.joinDate,
+    updatedAt: serverTimestamp(),
+  });
+
+  if (input.oldClassId !== input.newClassId) {
+    batch.update(doc(db, 'classes', input.oldClassId), {
+      studentCount: increment(-1),
+      totalDues: increment(-balance),
+    });
+    batch.update(doc(db, 'classes', input.newClassId), {
+      studentCount: increment(1),
+      totalDues: increment(balance),
+    });
+  }
+
+  addAuditLogToBatch(batch, {
+    action: 'update',
+    entity: 'student',
+    entityId: input.studentId,
+    summary: `Updated student ${studentName} (roll ${rollTrimmed})`,
+    by: input.byUid,
+  });
+
+  commitBatchNonBlocking(batch);
+  await Promise.resolve();
+}
+
+export async function moveStudent(input: {
+  studentId: string;
+  studentName: string;
+  fromClassId: string;
+  toClassId: string;
+  newRoll: string;
+  currentBalance: number;
+  byUid: string;
+}): Promise<void> {
+  assertWritesAllowed();
+  if (input.fromClassId === input.toClassId) return;
+
+  const { db } = getFirebaseServices();
+  const rollTrimmed = input.newRoll.trim();
+  const taken = await isRollTakenInClass(input.toClassId, rollTrimmed, input.studentId);
+  if (taken) {
+    throw new Error('DUPLICATE_ROLL');
+  }
+
+  const balance = toIntMoney(input.currentBalance);
+  const batch = writeBatch(db);
+
+  batch.update(doc(db, 'students', input.studentId), {
+    classId: input.toClassId,
+    roll: rollTrimmed,
+    updatedAt: serverTimestamp(),
+  });
+
+  batch.update(doc(db, 'classes', input.fromClassId), {
+    studentCount: increment(-1),
+    totalDues: increment(-balance),
+  });
+
+  batch.update(doc(db, 'classes', input.toClassId), {
+    studentCount: increment(1),
+    totalDues: increment(balance),
+  });
+
+  addAuditLogToBatch(batch, {
+    action: 'move',
+    entity: 'student',
+    entityId: input.studentId,
+    summary: `Moved ${input.studentName} to new class (roll ${rollTrimmed})`,
+    by: input.byUid,
+  });
+
+  commitBatchNonBlocking(batch);
+  await Promise.resolve();
+}
+
+export async function deactivateStudent(input: {
+  studentId: string;
+  studentName: string;
+  classId: string;
+  currentBalance: number;
+  byUid: string;
+}): Promise<void> {
+  assertWritesAllowed();
+  const { db } = getFirebaseServices();
+  const balance = toIntMoney(input.currentBalance);
+  const batch = writeBatch(db);
+
+  batch.update(doc(db, 'students', input.studentId), {
+    active: false,
+    updatedAt: serverTimestamp(),
+  });
+
+  batch.update(doc(db, 'classes', input.classId), {
+    studentCount: increment(-1),
+    totalDues: increment(-balance),
+  });
+
+  addAuditLogToBatch(batch, {
+    action: 'deactivate',
+    entity: 'student',
+    entityId: input.studentId,
+    summary: `Deactivated student ${input.studentName}`,
+    by: input.byUid,
+  });
+
+  commitBatchNonBlocking(batch);
+  await Promise.resolve();
+}
+
+// ---------------- USERS (ADMIN ONLY) ----------------
+
+export function subscribeUsers(
+  onData: (users: UserDoc[]) => void,
+  onError: (err: Error) => void
+): Unsubscribe {
+  const { db } = getFirebaseServices();
+  return onSnapshot(
+    collection(db, 'users'),
+    { includeMetadataChanges: true },
+    (snap) => {
+      const list = snap.docs
+        .map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            name: String(data.name ?? ''),
+            email: data.email ? String(data.email) : undefined,
+            role: (data.role as UserRole) ?? 'student',
+            active: Boolean(data.active),
+            classIds: Array.isArray(data.classIds) ? data.classIds.map(String) : [],
+            studentId: data.studentId ? String(data.studentId) : undefined,
+            createdAt: data.createdAt,
+            schemaVersion: Number(data.schemaVersion ?? SCHEMA_VERSION),
+            hasPendingWrites: d.metadata.hasPendingWrites,
+          } as UserDoc;
+        })
+        .sort((a, b) => a.name.localeCompare(b.name));
+      onData(list);
+    },
+    (err) => onError(err)
+  );
+}
+
+export async function createUserAccount(input: {
+  name: string;
+  email: string;
+  password: string;
+  classIds: string[];
+  byUid: string;
+}): Promise<string> {
+  assertWritesAllowed();
+  assertOnline();
+  const { db } = getFirebaseServices();
+
+  const secondaryAppName = `secondary-${generateId()}`;
+  const secondaryApp = initializeApp(firebaseConfig, secondaryAppName);
+  const secondaryAuth = getSecondaryAuth(secondaryApp);
+
+  let newUid = '';
+  try {
+    const cred = await createUserWithEmailAndPassword(
+      secondaryAuth,
+      input.email.trim(),
+      input.password
+    );
+    newUid = cred.user.uid;
+    await signOut(secondaryAuth);
+  } finally {
+    await deleteApp(secondaryApp).catch(() => {});
+  }
+
+  const batch = writeBatch(db);
+  const name = input.name.trim();
+  batch.set(doc(db, 'users', newUid), {
+    name,
+    email: input.email.trim(),
+    role: 'teacher',
+    active: true,
+    classIds: input.classIds,
+    createdAt: serverTimestamp(),
+    schemaVersion: SCHEMA_VERSION,
+  });
+
+  addAuditLogToBatch(batch, {
+    action: 'create',
+    entity: 'user',
+    entityId: newUid,
+    summary: `Created teacher account ${name}`,
+    by: input.byUid,
+  });
+
+  await batch.commit();
+  return newUid;
+}
+
+export async function updateUserAccount(input: {
+  uid: string;
+  name: string;
+  active: boolean;
+  classIds: string[];
+  byUid: string;
+}): Promise<void> {
+  assertWritesAllowed();
+  const { db } = getFirebaseServices();
+  const batch = writeBatch(db);
+
+  batch.update(doc(db, 'users', input.uid), {
+    name: input.name.trim(),
+    active: input.active,
+    classIds: input.classIds,
+  });
+
+  addAuditLogToBatch(batch, {
+    action: input.active ? 'update' : 'deactivate',
+    entity: 'user',
+    entityId: input.uid,
+    summary: `${input.active ? 'Updated' : 'Deactivated'} user ${input.name.trim()}`,
+    by: input.byUid,
+  });
+
+  commitBatchNonBlocking(batch);
+  await Promise.resolve();
+}
+
+// ---------------- ADMIN RECALCULATE BALANCES TOOL ----------------
+
+export async function previewBalanceRecalculation(): Promise<RecalculatePreviewResult> {
+  assertWritesAllowed();
+  assertOnline();
+  const { db } = getFirebaseServices();
+
+  const [studentsSnap, classesSnap, chargesSnap, paymentsSnap] = await Promise.all([
+    getDocsFromServer(query(collection(db, 'students'), where('active', '==', true))),
+    getDocsFromServer(query(collection(db, 'classes'), where('active', '==', true))),
+    getDocsFromServer(query(collection(db, 'charges'), where('voided', '==', false))),
+    getDocsFromServer(query(collection(db, 'payments'), where('voided', '==', false))),
+  ]);
+
+  const chargesByStudent = new Map<string, number>();
+  chargesSnap.docs.forEach((d) => {
+    const data = d.data();
+    const sid = String(data.studentId ?? '');
+    const amt = toIntMoney(Number(data.amount ?? 0));
+    chargesByStudent.set(sid, (chargesByStudent.get(sid) ?? 0) + amt);
+  });
+
+  const paymentsByStudent = new Map<string, number>();
+  paymentsSnap.docs.forEach((d) => {
+    const data = d.data();
+    const sid = String(data.studentId ?? '');
+    const amt = toIntMoney(Number(data.amount ?? 0));
+    paymentsByStudent.set(sid, (paymentsByStudent.get(sid) ?? 0) + amt);
+  });
+
+  const classNameMap = new Map<string, string>();
+  classesSnap.docs.forEach((d) => {
+    classNameMap.set(d.id, String(d.data().name ?? ''));
+  });
+
+  const studentDiffs: StudentBalanceDiff[] = [];
+  const expectedClassDues = new Map<string, number>();
+  const expectedClassCounts = new Map<string, number>();
+
+  studentsSnap.docs.forEach((d) => {
+    const data = d.data();
+    const sid = d.id;
+    const classId = String(data.classId ?? '');
+    const oldBalance = toIntMoney(Number(data.balance ?? 0));
+    const newBalance = (chargesByStudent.get(sid) ?? 0) - (paymentsByStudent.get(sid) ?? 0);
+
+    expectedClassDues.set(classId, (expectedClassDues.get(classId) ?? 0) + newBalance);
+    expectedClassCounts.set(classId, (expectedClassCounts.get(classId) ?? 0) + 1);
+
+    if (oldBalance !== newBalance) {
+      studentDiffs.push({
+        studentId: sid,
+        name: String(data.name ?? ''),
+        roll: String(data.roll ?? ''),
+        className: classNameMap.get(classId) || '-',
+        oldBalance,
+        newBalance,
+      });
+    }
+  });
+
+  const classDiffs: ClassDuesDiff[] = [];
+  classesSnap.docs.forEach((d) => {
+    const data = d.data();
+    const cid = d.id;
+    const oldTotalDues = toIntMoney(Number(data.totalDues ?? 0));
+    const newTotalDues = expectedClassDues.get(cid) ?? 0;
+    const oldStudentCount = Math.round(Number(data.studentCount ?? 0));
+    const newStudentCount = expectedClassCounts.get(cid) ?? 0;
+
+    if (oldTotalDues !== newTotalDues || oldStudentCount !== newStudentCount) {
+      classDiffs.push({
+        classId: cid,
+        name: String(data.name ?? ''),
+        oldTotalDues,
+        newTotalDues,
+        oldStudentCount,
+        newStudentCount,
+      });
+    }
+  });
+
+  return {
+    studentDiffs,
+    classDiffs,
+    totalStudentsChecked: studentsSnap.size,
+    totalClassesChecked: classesSnap.size,
+  };
+}
+
+export async function applyBalanceRecalculation(input: {
+  studentDiffs: StudentBalanceDiff[];
+  classDiffs: ClassDuesDiff[];
+  byUid: string;
+}): Promise<void> {
+  assertWritesAllowed();
+  assertOnline();
+  const { db } = getFirebaseServices();
+
+  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+
+  input.studentDiffs.forEach((diff) => {
+    ops.push((b) =>
+      b.update(doc(db, 'students', diff.studentId), {
+        balance: diff.newBalance,
+        updatedAt: serverTimestamp(),
+      })
+    );
+  });
+
+  input.classDiffs.forEach((diff) => {
+    ops.push((b) =>
+      b.update(doc(db, 'classes', diff.classId), {
+        totalDues: diff.newTotalDues,
+        studentCount: diff.newStudentCount,
+      })
+    );
+  });
+
+  ops.push((b) =>
+    addAuditLogToBatch(b, {
+      action: 'recalculate',
+      entity: 'balance',
+      entityId: 'all',
+      summary: `Recalculated balances (${input.studentDiffs.length} students, ${input.classDiffs.length} classes)`,
+      by: input.byUid,
+    })
+  );
+
+  const batches = chunkArray(ops, 450);
+  for (const group of batches) {
+    const batch = writeBatch(db);
+    group.forEach((applyOp) => applyOp(batch));
+    await batch.commit();
+  }
+}

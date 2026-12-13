@@ -1,0 +1,1146 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Building2,
+  Eye,
+  EyeOff,
+  Globe,
+  GraduationCap,
+  LogOut,
+  Pencil,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Trash2,
+  UserPlus,
+  Users,
+  X,
+} from 'lucide-react';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import { PWAInstallButton } from '../components/PWAInstallButton';
+import { RecalculateBalancesCard } from '../components/RecalculateBalancesCard';
+import { SyncBadge } from '../components/SyncBadge';
+import {
+  createClass,
+  createUserAccount,
+  deactivateClass,
+  reactivateClass,
+  refreshAppConfigFromServer,
+  saveAppConfig,
+  updateClass,
+  updateUserAccount,
+} from '../data/ops';
+import { useOnlineStatus } from '../hooks/useOnlineStatus';
+import { formatRupees, getFriendlyErrorMessage, translations } from '../i18n/translations';
+import { AppConfigDoc, ClassDoc, Language, UserDoc } from '../types';
+
+type SettingsSection = 'institute' | 'classes' | 'users' | 'language';
+
+interface SettingsScreenProps {
+  lang: Language;
+  onChangeLang: (lang: Language) => void;
+  currentUser: UserDoc;
+  appConfig: AppConfigDoc | null;
+  classes: ClassDoc[];
+  users: UserDoc[];
+  pendingCount: number;
+  lastSyncedAt: string | null;
+  onSyncNow: () => Promise<void>;
+  onClearData: () => Promise<void>;
+  onLogout: () => Promise<void>;
+}
+
+export const SettingsScreen: React.FC<SettingsScreenProps> = ({
+  lang,
+  onChangeLang,
+  currentUser,
+  appConfig,
+  classes,
+  users,
+  pendingCount,
+  lastSyncedAt,
+  onSyncNow,
+  onClearData,
+  onLogout,
+}) => {
+  const t = translations[lang];
+  const isAdmin = currentUser.role === 'admin';
+  const isOnline = useOnlineStatus();
+
+  const [desktopSection, setDesktopSection] = useState<SettingsSection>(
+    isAdmin ? 'institute' : 'language'
+  );
+
+  // Institute profile
+  const [instName, setInstName] = useState(appConfig?.instituteName || '');
+  const [instAddress, setInstAddress] = useState(appConfig?.address || '');
+  const [instPhone, setInstPhone] = useState(appConfig?.phone || '');
+  const [savingInst, setSavingInst] = useState(false);
+  const [instSaved, setInstSaved] = useState(false);
+
+  // Sync / version refresh state
+  const [syncingNow, setSyncingNow] = useState(false);
+  const [checkingVersion, setCheckingVersion] = useState(false);
+  const [versionNotice, setVersionNotice] = useState<string | null>(null);
+  const [confirmClearData, setConfirmClearData] = useState(false);
+  const [clearingData, setClearingData] = useState(false);
+
+  useEffect(() => {
+    if (appConfig) {
+      setInstName(appConfig.instituteName);
+      setInstAddress(appConfig.address);
+      setInstPhone(appConfig.phone);
+    }
+  }, [appConfig]);
+
+  // Global feedback
+  const [error, setError] = useState<string | null>(null);
+
+  // Class modal state
+  const [classModalOpen, setClassModalOpen] = useState(false);
+  const [editingClass, setEditingClass] = useState<ClassDoc | null>(null);
+  const [classNameInput, setClassNameInput] = useState('');
+  const [classFeeInput, setClassFeeInput] = useState('');
+  const [savingClass, setSavingClass] = useState(false);
+  const [confirmDeactivateClass, setConfirmDeactivateClass] = useState<ClassDoc | null>(null);
+
+  // User modal state
+  const [createTeacherOpen, setCreateTeacherOpen] = useState(false);
+  const [teacherName, setTeacherName] = useState('');
+  const [teacherEmail, setTeacherEmail] = useState('');
+  const [teacherPassword, setTeacherPassword] = useState('');
+  const [showTeacherPassword, setShowTeacherPassword] = useState(false);
+  const [teacherClassIds, setTeacherClassIds] = useState<string[]>([]);
+  const [savingUser, setSavingUser] = useState(false);
+
+  const [editingUser, setEditingUser] = useState<UserDoc | null>(null);
+  const [editUserName, setEditUserName] = useState('');
+  const [editUserClassIds, setEditUserClassIds] = useState<string[]>([]);
+  const [confirmToggleUser, setConfirmToggleUser] = useState<UserDoc | null>(null);
+
+  // Logout confirm
+  const [confirmLogout, setConfirmLogout] = useState(false);
+
+  useEffect(() => {
+    if (!classModalOpen && !createTeacherOpen && !editingUser) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (classModalOpen && !savingClass) setClassModalOpen(false);
+      if (createTeacherOpen && !savingUser) setCreateTeacherOpen(false);
+      if (editingUser && !savingUser) setEditingUser(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [classModalOpen, createTeacherOpen, editingUser, savingClass, savingUser]);
+
+  const activeClasses = classes.filter((c) => c.active);
+  const inactiveClasses = classes.filter((c) => !c.active);
+
+  const handleSaveInstitute = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingInst) return;
+    setError(null);
+    setInstSaved(false);
+    if (!instName.trim()) {
+      setError(t.errRequiredFields);
+      return;
+    }
+    setSavingInst(true);
+    try {
+      await saveAppConfig({
+        instituteName: instName,
+        address: instAddress,
+        phone: instPhone,
+        currentConfig: appConfig,
+        byUid: currentUser.id,
+      });
+      setInstSaved(true);
+    } catch (err) {
+      setError(getFriendlyErrorMessage(err, lang));
+    } finally {
+      setSavingInst(false);
+    }
+  };
+
+  const handleSyncNow = async () => {
+    if (!isOnline || syncingNow) return;
+    setError(null);
+    setSyncingNow(true);
+    try {
+      await onSyncNow();
+    } catch (err) {
+      setError(getFriendlyErrorMessage(err, lang));
+    } finally {
+      setSyncingNow(false);
+    }
+  };
+
+  const handleRefreshVersion = async () => {
+    if (!isOnline || checkingVersion) return;
+    setError(null);
+    setVersionNotice(null);
+    setCheckingVersion(true);
+    try {
+      await refreshAppConfigFromServer();
+      setVersionNotice(t.versionUpToDate);
+    } catch (err) {
+      setError(getFriendlyErrorMessage(err, lang));
+    } finally {
+      setCheckingVersion(false);
+    }
+  };
+
+  const handleClearDataConfirm = async () => {
+    setClearingData(true);
+    try {
+      await onClearData();
+    } finally {
+      setClearingData(false);
+      setConfirmClearData(false);
+    }
+  };
+
+  const openAddClass = () => {
+    setEditingClass(null);
+    setClassNameInput('');
+    setClassFeeInput('');
+    setError(null);
+    setClassModalOpen(true);
+  };
+
+  const openEditClass = (cls: ClassDoc) => {
+    setEditingClass(cls);
+    setClassNameInput(cls.name);
+    setClassFeeInput(String(cls.defaultMonthlyFee));
+    setError(null);
+    setClassModalOpen(true);
+  };
+
+  const handleSaveClass = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingClass) return;
+    setError(null);
+    const fee = Math.round(Number(classFeeInput));
+    if (!classNameInput.trim() || !Number.isFinite(fee) || fee < 0) {
+      setError(t.errRequiredFields);
+      return;
+    }
+    setSavingClass(true);
+    try {
+      if (editingClass) {
+        await updateClass({
+          classId: editingClass.id,
+          name: classNameInput,
+          defaultMonthlyFee: fee,
+          byUid: currentUser.id,
+        });
+      } else {
+        await createClass({
+          name: classNameInput,
+          defaultMonthlyFee: fee,
+          byUid: currentUser.id,
+        });
+      }
+      setClassModalOpen(false);
+    } catch (err) {
+      setError(getFriendlyErrorMessage(err, lang));
+    } finally {
+      setSavingClass(false);
+    }
+  };
+
+  const handleDeactivateClass = async () => {
+    if (!confirmDeactivateClass) return;
+    setSavingClass(true);
+    setError(null);
+    try {
+      await deactivateClass({
+        classId: confirmDeactivateClass.id,
+        name: confirmDeactivateClass.name,
+        byUid: currentUser.id,
+      });
+      setConfirmDeactivateClass(null);
+    } catch (err) {
+      setError(getFriendlyErrorMessage(err, lang));
+      setConfirmDeactivateClass(null);
+    } finally {
+      setSavingClass(false);
+    }
+  };
+
+  const handleReactivateClass = async (cls: ClassDoc) => {
+    setError(null);
+    try {
+      await reactivateClass({
+        classId: cls.id,
+        name: cls.name,
+        byUid: currentUser.id,
+      });
+    } catch (err) {
+      setError(getFriendlyErrorMessage(err, lang));
+    }
+  };
+
+  const openCreateTeacher = () => {
+    setTeacherName('');
+    setTeacherEmail('');
+    setTeacherPassword('');
+    setShowTeacherPassword(false);
+    setTeacherClassIds([]);
+    setError(null);
+    setCreateTeacherOpen(true);
+  };
+
+  const handleCreateTeacher = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingUser) return;
+    setError(null);
+    if (!isOnline) {
+      setError(t.errNeedsInternet);
+      return;
+    }
+    if (!teacherName.trim() || !teacherEmail.trim() || !teacherPassword) {
+      setError(t.errRequiredFields);
+      return;
+    }
+    if (teacherPassword.length < 6) {
+      setError(t.errWeakPassword);
+      return;
+    }
+    setSavingUser(true);
+    try {
+      await createUserAccount({
+        name: teacherName,
+        email: teacherEmail,
+        password: teacherPassword,
+        classIds: teacherClassIds,
+        byUid: currentUser.id,
+      });
+      setCreateTeacherOpen(false);
+    } catch (err) {
+      setError(getFriendlyErrorMessage(err, lang));
+    } finally {
+      setSavingUser(false);
+    }
+  };
+
+  const openEditUser = (u: UserDoc) => {
+    setEditingUser(u);
+    setEditUserName(u.name);
+    setEditUserClassIds(u.classIds);
+    setError(null);
+  };
+
+  const handleSaveUserEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingUser || savingUser) return;
+    setError(null);
+    if (!editUserName.trim()) {
+      setError(t.errRequiredFields);
+      return;
+    }
+    setSavingUser(true);
+    try {
+      await updateUserAccount({
+        uid: editingUser.id,
+        name: editUserName,
+        active: editingUser.active,
+        classIds: editUserClassIds,
+        byUid: currentUser.id,
+      });
+      setEditingUser(null);
+    } catch (err) {
+      setError(getFriendlyErrorMessage(err, lang));
+    } finally {
+      setSavingUser(false);
+    }
+  };
+
+  const handleToggleUserActive = async () => {
+    if (!confirmToggleUser) return;
+    setSavingUser(true);
+    setError(null);
+    try {
+      await updateUserAccount({
+        uid: confirmToggleUser.id,
+        name: confirmToggleUser.name,
+        active: !confirmToggleUser.active,
+        classIds: confirmToggleUser.classIds,
+        byUid: currentUser.id,
+      });
+      setConfirmToggleUser(null);
+    } catch (err) {
+      setError(getFriendlyErrorMessage(err, lang));
+      setConfirmToggleUser(null);
+    } finally {
+      setSavingUser(false);
+    }
+  };
+
+  const toggleSelection = (list: string[], id: string, setter: (next: string[]) => void) => {
+    if (list.includes(id)) {
+      setter(list.filter((item) => item !== id));
+    } else {
+      setter([...list, id]);
+    }
+  };
+
+  const roleLabel = (r: UserDoc['role']) => {
+    if (r === 'admin') return t.roleAdmin;
+    if (r === 'teacher') return t.roleTeacher;
+    return t.roleStudent;
+  };
+
+  const formattedLastSynced = lastSyncedAt
+    ? new Date(lastSyncedAt).toLocaleString(lang === 'bn' ? 'bn-BD' : 'en-IN')
+    : t.neverSyncedLabel;
+
+  const unsyncedWarning =
+    pendingCount > 0
+      ? t.unsyncedWarningPrefix.replace('{count}', String(pendingCount))
+      : '';
+
+  const desktopSections: { key: SettingsSection; label: string; icon: React.ReactNode }[] = isAdmin
+    ? [
+        {
+          key: 'institute',
+          label: t.instituteProfileTitle,
+          icon: <Building2 className="h-5 w-5 shrink-0" />,
+        },
+        {
+          key: 'classes',
+          label: t.classesManagementTitle,
+          icon: <GraduationCap className="h-5 w-5 shrink-0" />,
+        },
+        {
+          key: 'users',
+          label: t.usersManagementTitle,
+          icon: <Users className="h-5 w-5 shrink-0" />,
+        },
+        {
+          key: 'language',
+          label: t.languageTitle,
+          icon: <Globe className="h-5 w-5 shrink-0" />,
+        },
+      ]
+    : [
+        {
+          key: 'language',
+          label: t.languageTitle,
+          icon: <Globe className="h-5 w-5 shrink-0" />,
+        },
+      ];
+
+  return (
+    <div className="space-y-5 pb-6">
+      {error && (
+        <div
+          role="alert"
+          className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-base font-medium text-red-700"
+        >
+          {error}
+        </div>
+      )}
+
+      <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:gap-6">
+        <aside className="hidden lg:block lg:w-64 shrink-0 rounded-2xl bg-white p-2 shadow-sm border border-slate-100">
+          <nav aria-label={t.settingsTitle} className="space-y-1">
+            {desktopSections.map((sec) => {
+              const active = desktopSection === sec.key;
+              return (
+                <button
+                  key={sec.key}
+                  type="button"
+                  onClick={() => setDesktopSection(sec.key)}
+                  className={`flex w-full min-h-[44px] items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-base transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] ${
+                    active
+                      ? 'bg-emerald-50 font-bold text-[#008c69]'
+                      : 'font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900'
+                  }`}
+                >
+                  {sec.icon}
+                  <span className="truncate">{sec.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </aside>
+
+        <div className="flex-1 min-w-0 space-y-5">
+          {/* Language, Sync Info & App */}
+          <section
+            className={`rounded-2xl bg-white p-5 shadow-sm border border-slate-100 space-y-4 ${
+              desktopSection === 'language' ? 'block' : 'block lg:hidden'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">{t.languageTitle}</h2>
+                <p className="text-sm text-slate-500">{currentUser.name}</p>
+              </div>
+              <div className="flex rounded-xl bg-slate-100 p-1">
+                <button
+                  type="button"
+                  onClick={() => onChangeLang('bn')}
+                  className={`min-h-[44px] rounded-lg px-4 py-2 text-base font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] ${
+                    lang === 'bn'
+                      ? 'bg-[#00C896] text-white shadow-sm'
+                      : 'text-slate-700 hover:text-slate-900'
+                  }`}
+                >
+                  {t.bengaliLabel}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeLang('en')}
+                  className={`min-h-[44px] rounded-lg px-4 py-2 text-base font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] ${
+                    lang === 'en'
+                      ? 'bg-[#00C896] text-white shadow-sm'
+                      : 'text-slate-700 hover:text-slate-900'
+                  }`}
+                >
+                  {t.englishLabel}
+                </button>
+              </div>
+            </div>
+
+            <div className="border-t border-slate-100 pt-4 space-y-3">
+              <p className="text-base text-slate-700">
+                <span className="font-semibold">{t.lastSyncedLabel}:</span>{' '}
+                <span className="tabular-nums text-slate-600">{formattedLastSynced}</span>
+              </p>
+
+              {versionNotice && (
+                <p className="text-base font-semibold text-emerald-700">{versionNotice}</p>
+              )}
+
+              <div className="flex flex-wrap gap-2.5">
+                <button
+                  type="button"
+                  disabled={!isOnline || syncingNow}
+                  onClick={() => void handleSyncNow()}
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-base font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-4 w-4 ${syncingNow ? 'animate-spin' : ''}`} />
+                  <span>{!isOnline ? t.needsInternetLabel : t.syncNowButton}</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!isOnline || checkingVersion}
+                  onClick={() => void handleRefreshVersion()}
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-base font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  <span>{!isOnline ? t.needsInternetLabel : t.checkVersionButton}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearData(true)}
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-base font-semibold text-red-700 hover:bg-red-100"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  <span>{t.clearDataButton}</span>
+                </button>
+              </div>
+            </div>
+
+            <PWAInstallButton lang={lang} variant="card" />
+          </section>
+
+          {/* Institute Profile (Admin only) */}
+          {isAdmin && (
+            <section
+              className={`rounded-2xl bg-white p-5 shadow-sm border border-slate-100 ${
+                desktopSection === 'institute' ? 'block' : 'block lg:hidden'
+              }`}
+            >
+              <h2 className="text-lg font-bold text-slate-900">{t.instituteProfileTitle}</h2>
+              <form onSubmit={handleSaveInstitute} className="mt-4 space-y-3.5">
+                <div>
+                  <label htmlFor="inst-name" className="block text-base font-semibold text-slate-800">
+                    {t.instituteNameLabel} *
+                  </label>
+                  <input
+                    id="inst-name"
+                    type="text"
+                    value={instName}
+                    onChange={(e) => {
+                      setInstName(e.target.value);
+                      setInstSaved(false);
+                    }}
+                    className="mt-1.5 w-full min-h-[48px] rounded-xl border border-slate-200 px-3.5 py-2.5 text-base text-slate-900 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="inst-addr" className="block text-base font-semibold text-slate-800">
+                    {t.instituteAddressLabel}
+                  </label>
+                  <input
+                    id="inst-addr"
+                    type="text"
+                    value={instAddress}
+                    onChange={(e) => {
+                      setInstAddress(e.target.value);
+                      setInstSaved(false);
+                    }}
+                    className="mt-1.5 w-full min-h-[48px] rounded-xl border border-slate-200 px-3.5 py-2.5 text-base text-slate-900 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="inst-phone" className="block text-base font-semibold text-slate-800">
+                    {t.institutePhoneLabel}
+                  </label>
+                  <input
+                    id="inst-phone"
+                    type="tel"
+                    value={instPhone}
+                    onChange={(e) => {
+                      setInstPhone(e.target.value);
+                      setInstSaved(false);
+                    }}
+                    className="mt-1.5 w-full min-h-[48px] rounded-xl border border-slate-200 px-3.5 py-2.5 text-base text-slate-900 tabular-nums focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
+                  />
+                </div>
+
+                {instSaved && (
+                  <p className="text-base font-semibold text-emerald-700">{t.savedToast}</p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={savingInst}
+                  className="w-full min-h-[48px] rounded-xl bg-[#00C896] px-4 py-3 text-base font-bold text-white hover:bg-[#00b386] active:scale-[0.99] transition disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2"
+                >
+                  {savingInst ? t.savingButton : t.saveButton}
+                </button>
+              </form>
+            </section>
+          )}
+
+          {/* Classes Management & Recalculate Balances (Admin only) */}
+          {isAdmin && (
+            <div
+              className={`space-y-5 ${
+                desktopSection === 'classes' ? 'block' : 'block lg:hidden'
+              }`}
+            >
+              <section className="rounded-2xl bg-white p-5 shadow-sm border border-slate-100">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h2 className="text-lg font-bold text-slate-900">{t.classesManagementTitle}</h2>
+                  <button
+                    type="button"
+                    onClick={openAddClass}
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#00C896] px-3.5 py-2 text-base font-semibold text-white hover:bg-[#00b386] active:scale-[0.98] transition shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2"
+                  >
+                    <Plus className="h-5 w-5" />
+                    <span>{t.addClassButton}</span>
+                  </button>
+                </div>
+
+                {activeClasses.length === 0 && inactiveClasses.length === 0 ? (
+                  <p className="mt-4 text-base text-slate-500">{t.noClassesTitle}</p>
+                ) : (
+                  <div className="mt-4 divide-y divide-slate-100">
+                    {activeClasses.map((cls) => (
+                      <div key={cls.id} className="flex items-center justify-between gap-3 py-3">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <p className="truncate text-base font-bold text-slate-900">{cls.name}</p>
+                            <SyncBadge hasPendingWrites={cls.hasPendingWrites} lang={lang} />
+                          </div>
+                          <p className="text-sm text-slate-600 tabular-nums">
+                            {formatRupees(cls.defaultMonthlyFee)} · {cls.studentCount}{' '}
+                            {t.studentsCountLabel}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => openEditClass(cls)}
+                            aria-label={t.editButton}
+                            className="flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+                          >
+                            <Pencil className="h-5 w-5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeactivateClass(cls)}
+                            aria-label={t.deactivateButton}
+                            className="flex h-11 w-11 items-center justify-center rounded-xl border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+                          >
+                            <Trash2 className="h-5 w-5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+
+                    {inactiveClasses.map((cls) => (
+                      <div
+                        key={cls.id}
+                        className="flex items-center justify-between gap-3 py-3 opacity-70"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <p className="truncate text-base font-bold text-slate-700">
+                              {cls.name} ({t.inactiveLabel})
+                            </p>
+                            <SyncBadge hasPendingWrites={cls.hasPendingWrites} lang={lang} />
+                          </div>
+                          <p className="text-sm text-slate-500 tabular-nums">
+                            {formatRupees(cls.defaultMonthlyFee)}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void handleReactivateClass(cls)}
+                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+                        >
+                          <RotateCcw className="h-4 w-4" />
+                          <span>{t.reactivateButton}</span>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              <RecalculateBalancesCard lang={lang} uid={currentUser.id} />
+            </div>
+          )}
+
+          {/* Users Management (Admin only) */}
+          {isAdmin && (
+            <section
+              className={`rounded-2xl bg-white p-5 shadow-sm border border-slate-100 ${
+                desktopSection === 'users' ? 'block' : 'block lg:hidden'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="text-lg font-bold text-slate-900">{t.usersManagementTitle}</h2>
+                <button
+                  type="button"
+                  disabled={!isOnline}
+                  onClick={openCreateTeacher}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#00C896] px-3.5 py-2 text-base font-semibold text-white hover:bg-[#00b386] active:scale-[0.98] transition shrink-0 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2"
+                >
+                  <UserPlus className="h-5 w-5" />
+                  <span>{!isOnline ? t.needsInternetLabel : t.createTeacherButton}</span>
+                </button>
+              </div>
+
+              <div className="mt-4 divide-y divide-slate-100">
+                {users.map((u) => {
+                  const assignedNames = u.classIds
+                    .map((cid) => classes.find((c) => c.id === cid)?.name)
+                    .filter(Boolean)
+                    .join(', ');
+
+                  return (
+                    <div key={u.id} className="flex items-start justify-between gap-3 py-3">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <p className="truncate text-base font-bold text-slate-900">
+                            {u.name}
+                            {!u.active ? ` (${t.userStatusInactive})` : ''}
+                          </p>
+                          <SyncBadge hasPendingWrites={u.hasPendingWrites} lang={lang} />
+                        </div>
+                        <p className="text-sm text-slate-600">
+                          {roleLabel(u.role)}
+                          {u.email ? ` · ${u.email}` : ''}
+                        </p>
+                        {u.role === 'teacher' && (
+                          <p className="mt-0.5 text-sm text-slate-500">
+                            {assignedNames || t.noAssignedClasses}
+                          </p>
+                        )}
+                      </div>
+
+                      {u.id !== currentUser.id && (
+                        <div className="flex items-center gap-2 shrink-0">
+                          {u.role === 'teacher' && (
+                            <button
+                              type="button"
+                              onClick={() => openEditUser(u)}
+                              aria-label={t.editButton}
+                              className="flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+                            >
+                              <Pencil className="h-5 w-5" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setConfirmToggleUser(u)}
+                            className={`min-h-[44px] rounded-xl px-3 py-2 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 ${
+                              u.active
+                                ? 'border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 focus-visible:ring-red-500'
+                                : 'border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 focus-visible:ring-[#00C896]'
+                            }`}
+                          >
+                            {u.active ? t.deactivateButton : t.reactivateButton}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {/* Logout (shown on mobile & tablet; desktop sidebar has its own Logout at bottom) */}
+          <button
+            type="button"
+            onClick={() => setConfirmLogout(true)}
+            className="flex w-full min-h-[52px] items-center justify-center gap-2 rounded-2xl border border-red-200 bg-white px-4 py-3 text-base font-bold text-red-600 shadow-sm hover:bg-red-50 active:scale-[0.99] transition lg:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+          >
+            <LogOut className="h-5 w-5" />
+            <span>{t.logout}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Add/Edit Class Modal */}
+      {classModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !savingClass) setClassModalOpen(false);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="w-full max-w-[560px] rounded-2xl bg-white p-6 shadow-xl"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="text-xl font-bold text-slate-900">
+                {editingClass ? t.editClassTitle : t.addClassTitle}
+              </h3>
+              <button
+                type="button"
+                disabled={savingClass}
+                onClick={() => setClassModalOpen(false)}
+                aria-label={t.closeButton}
+                className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveClass} className="mt-4 space-y-4">
+              <div>
+                <label htmlFor="cls-name" className="block text-base font-semibold text-slate-800">
+                  {t.classNameLabel} *
+                </label>
+                <input
+                  id="cls-name"
+                  type="text"
+                  required
+                  value={classNameInput}
+                  onChange={(e) => setClassNameInput(e.target.value)}
+                  className="mt-1.5 w-full min-h-[48px] rounded-xl border border-slate-200 px-3.5 py-2.5 text-base text-slate-900 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="cls-fee" className="block text-base font-semibold text-slate-800">
+                  {t.defaultMonthlyFeeLabel} *
+                </label>
+                <input
+                  id="cls-fee"
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  step={1}
+                  required
+                  value={classFeeInput}
+                  onChange={(e) => setClassFeeInput(e.target.value)}
+                  className="mt-1.5 w-full min-h-[48px] rounded-xl border border-slate-200 px-3.5 py-2.5 text-base text-slate-900 tabular-nums focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
+                />
+              </div>
+
+              <div className="flex gap-3 pt-2">
+                <button
+                  type="button"
+                  disabled={savingClass}
+                  onClick={() => setClassModalOpen(false)}
+                  className="flex-1 min-h-[48px] rounded-xl border border-slate-200 bg-white px-4 py-3 text-base font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+                >
+                  {t.cancelButton}
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingClass}
+                  className="flex-1 min-h-[48px] rounded-xl bg-[#00C896] px-4 py-3 text-base font-bold text-white hover:bg-[#00b386] active:scale-[0.99] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2"
+                >
+                  {savingClass ? t.savingButton : t.saveButton}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Create Teacher Modal (Online only) */}
+      {createTeacherOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 overflow-y-auto"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !savingUser) setCreateTeacherOpen(false);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="w-full max-w-[560px] rounded-2xl bg-white p-6 shadow-xl my-auto"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="text-xl font-bold text-slate-900">{t.createTeacherButton}</h3>
+              <button
+                type="button"
+                disabled={savingUser}
+                onClick={() => setCreateTeacherOpen(false)}
+                aria-label={t.closeButton}
+                className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <form onSubmit={handleCreateTeacher} className="mt-4 space-y-4">
+              <div>
+                <label htmlFor="tc-name" className="block text-base font-semibold text-slate-800">
+                  {t.teacherNameLabel} *
+                </label>
+                <input
+                  id="tc-name"
+                  type="text"
+                  required
+                  value={teacherName}
+                  onChange={(e) => setTeacherName(e.target.value)}
+                  className="mt-1.5 w-full min-h-[48px] rounded-xl border border-slate-200 px-3.5 py-2.5 text-base text-slate-900 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="tc-email" className="block text-base font-semibold text-slate-800">
+                  {t.emailLabel} *
+                </label>
+                <input
+                  id="tc-email"
+                  type="email"
+                  required
+                  value={teacherEmail}
+                  onChange={(e) => setTeacherEmail(e.target.value)}
+                  className="mt-1.5 w-full min-h-[48px] rounded-xl border border-slate-200 px-3.5 py-2.5 text-base text-slate-900 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="tc-pass" className="block text-base font-semibold text-slate-800">
+                  {t.passwordLabel} *
+                </label>
+                <div className="relative mt-1.5">
+                  <input
+                    id="tc-pass"
+                    type={showTeacherPassword ? 'text' : 'password'}
+                    required
+                    value={teacherPassword}
+                    onChange={(e) => setTeacherPassword(e.target.value)}
+                    className="w-full min-h-[48px] rounded-xl border border-slate-200 pl-3.5 pr-12 py-2.5 text-base text-slate-900 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowTeacherPassword((prev) => !prev)}
+                    aria-label={showTeacherPassword ? t.hidePassword : t.showPassword}
+                    className="absolute right-1.5 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+                  >
+                    {showTeacherPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <p className="text-base font-semibold text-slate-800">{t.assignClassesLabel}</p>
+                <div className="mt-2 max-h-40 overflow-y-auto space-y-2 rounded-xl border border-slate-200 p-3">
+                  {activeClasses.length === 0 ? (
+                    <p className="text-sm text-slate-500">{t.noClassesTitle}</p>
+                  ) : (
+                    activeClasses.map((cls) => (
+                      <label
+                        key={cls.id}
+                        className="flex min-h-[44px] items-center gap-3 cursor-pointer text-base text-slate-800"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={teacherClassIds.includes(cls.id)}
+                          onChange={() => toggleSelection(teacherClassIds, cls.id, setTeacherClassIds)}
+                          className="h-5 w-5 rounded border-slate-300 text-[#00C896] focus:ring-[#00C896]"
+                        />
+                        <span>{cls.name}</span>
+                      </label>
+                    ))
+                  )}
+                </div>
+              </div>
+
+              <div className="flex gap-3 pt-2">
+                <button
+                  type="button"
+                  disabled={savingUser}
+                  onClick={() => setCreateTeacherOpen(false)}
+                  className="flex-1 min-h-[48px] rounded-xl border border-slate-200 bg-white px-4 py-3 text-base font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+                >
+                  {t.cancelButton}
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingUser || !isOnline}
+                  className="flex-1 min-h-[48px] rounded-xl bg-[#00C896] px-4 py-3 text-base font-bold text-white hover:bg-[#00b386] active:scale-[0.99] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2"
+                >
+                  {!isOnline ? t.needsInternetLabel : savingUser ? t.savingButton : t.saveButton}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Teacher Classes Modal */}
+      {editingUser && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !savingUser) setEditingUser(null);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="w-full max-w-[560px] rounded-2xl bg-white p-6 shadow-xl"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="text-xl font-bold text-slate-900">{t.editUserTitle}</h3>
+              <button
+                type="button"
+                disabled={savingUser}
+                onClick={() => setEditingUser(null)}
+                aria-label={t.closeButton}
+                className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveUserEdit} className="mt-4 space-y-4">
+              <div>
+                <label htmlFor="eu-name" className="block text-base font-semibold text-slate-800">
+                  {t.teacherNameLabel} *
+                </label>
+                <input
+                  id="eu-name"
+                  type="text"
+                  required
+                  value={editUserName}
+                  onChange={(e) => setEditUserName(e.target.value)}
+                  className="mt-1.5 w-full min-h-[48px] rounded-xl border border-slate-200 px-3.5 py-2.5 text-base text-slate-900 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
+                />
+              </div>
+
+              <div>
+                <p className="text-base font-semibold text-slate-800">{t.assignClassesLabel}</p>
+                <div className="mt-2 max-h-44 overflow-y-auto space-y-2 rounded-xl border border-slate-200 p-3">
+                  {activeClasses.map((cls) => (
+                    <label
+                      key={cls.id}
+                      className="flex min-h-[44px] items-center gap-3 cursor-pointer text-base text-slate-800"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={editUserClassIds.includes(cls.id)}
+                        onChange={() =>
+                          toggleSelection(editUserClassIds, cls.id, setEditUserClassIds)
+                        }
+                        className="h-5 w-5 rounded border-slate-300 text-[#00C896] focus:ring-[#00C896]"
+                      />
+                      <span>{cls.name}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex gap-3 pt-2">
+                <button
+                  type="button"
+                  disabled={savingUser}
+                  onClick={() => setEditingUser(null)}
+                  className="flex-1 min-h-[48px] rounded-xl border border-slate-200 bg-white px-4 py-3 text-base font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+                >
+                  {t.cancelButton}
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingUser}
+                  className="flex-1 min-h-[48px] rounded-xl bg-[#00C896] px-4 py-3 text-base font-bold text-white hover:bg-[#00b386] active:scale-[0.99] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2"
+                >
+                  {savingUser ? t.savingButton : t.saveButton}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmation Dialogs */}
+      <ConfirmDialog
+        open={Boolean(confirmDeactivateClass)}
+        title={t.deactivateClassTitle}
+        description={t.deactivateClassDesc}
+        confirmLabel={t.deactivateButton}
+        cancelLabel={t.cancelButton}
+        destructive
+        loading={savingClass}
+        onConfirm={() => void handleDeactivateClass()}
+        onCancel={() => setConfirmDeactivateClass(null)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(confirmToggleUser)}
+        title={confirmToggleUser?.active ? t.deactivateUserTitle : t.reactivateButton}
+        description={confirmToggleUser?.active ? t.deactivateUserDesc : confirmToggleUser?.name || ''}
+        confirmLabel={confirmToggleUser?.active ? t.deactivateButton : t.reactivateButton}
+        cancelLabel={t.cancelButton}
+        destructive={Boolean(confirmToggleUser?.active)}
+        loading={savingUser}
+        onConfirm={() => void handleToggleUserActive()}
+        onCancel={() => setConfirmToggleUser(null)}
+      />
+
+      <ConfirmDialog
+        open={confirmLogout}
+        title={t.logoutConfirmTitle}
+        description={`${unsyncedWarning}${t.logoutConfirmDesc}`}
+        confirmLabel={t.logout}
+        cancelLabel={t.cancelButton}
+        destructive
+        onConfirm={() => {
+          setConfirmLogout(false);
+          void onLogout();
+        }}
+        onCancel={() => setConfirmLogout(false)}
+      />
+
+      <ConfirmDialog
+        open={confirmClearData}
+        title={t.clearDataConfirmTitle}
+        description={`${unsyncedWarning}${t.clearDataConfirmDesc}`}
+        confirmLabel={t.clearDataButton}
+        cancelLabel={t.cancelButton}
+        destructive
+        loading={clearingData}
+        onConfirm={() => void handleClearDataConfirm()}
+        onCancel={() => setConfirmClearData(false)}
+      />
+    </div>
+  );
+};

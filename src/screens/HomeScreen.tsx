@@ -1,0 +1,120 @@
+import React from 'react';
+import { ChevronRight, FolderOpen, Settings } from 'lucide-react';
+import { HomeSkeleton } from '../components/Skeletons';
+import { SyncBadge } from '../components/SyncBadge';
+import { formatRupees, translations } from '../i18n/translations';
+import { ClassDoc, Language, StudentDoc, UserRole } from '../types';
+
+interface HomeScreenProps {
+  lang: Language;
+  role: UserRole;
+  classes: ClassDoc[];
+  students: StudentDoc[];
+  loading: boolean;
+  onSelectClass: (classId: string) => void;
+  onOpenSettings: () => void;
+}
+
+export const HomeScreen: React.FC<HomeScreenProps> = ({
+  lang,
+  role,
+  classes,
+  students,
+  loading,
+  onSelectClass,
+  onOpenSettings,
+}) => {
+  const t = translations[lang];
+
+  if (loading) {
+    return <HomeSkeleton />;
+  }
+
+  const activeClasses = classes.filter((c) => c.active);
+  const totalStudents = students.length;
+  const totalDues = activeClasses.reduce((sum, c) => sum + c.totalDues, 0);
+
+  return (
+    <div className="space-y-5">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 lg:gap-4">
+        <div className="rounded-2xl bg-white p-4 shadow-sm border border-slate-100 lg:p-5">
+          <p className="text-base font-medium text-slate-600">{t.totalStudents}</p>
+          <p className="mt-1.5 text-2xl font-bold text-slate-900 tabular-nums lg:text-3xl">
+            {totalStudents}
+          </p>
+        </div>
+
+        <div className="rounded-2xl bg-white p-4 shadow-sm border border-slate-100 lg:p-5">
+          <p className="text-base font-medium text-slate-600">{t.totalDues}</p>
+          <p className="mt-1.5 text-2xl font-bold text-red-600 tabular-nums lg:text-3xl">
+            {formatRupees(totalDues)}
+          </p>
+        </div>
+
+        <div className="rounded-2xl bg-white p-4 shadow-sm border border-slate-100 lg:p-5">
+          <p className="text-base font-medium text-slate-600">{t.collectedThisMonth}</p>
+          <p className="mt-1.5 text-lg font-semibold text-slate-400">{t.comingSoonShort}</p>
+        </div>
+      </div>
+
+      <section>
+        <h2 className="mb-3 text-lg font-bold text-slate-900">{t.classesHeading}</h2>
+
+        {activeClasses.length === 0 ? (
+          <div className="rounded-2xl bg-white p-6 text-center shadow-sm border border-slate-100">
+            <FolderOpen className="mx-auto h-10 w-10 text-slate-300" />
+            <h3 className="mt-3 text-lg font-bold text-slate-800">{t.noClassesTitle}</h3>
+            <p className="mt-1 text-base text-slate-600">
+              {role === 'admin' ? t.noClassesDescAdmin : t.noClassesDescTeacher}
+            </p>
+            {role === 'admin' && (
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="mt-4 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#00C896] px-4 py-2.5 text-base font-semibold text-white hover:bg-[#00b386] active:scale-[0.99] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2"
+              >
+                <Settings className="h-5 w-5" />
+                <span>{t.goToSettings}</span>
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 md:gap-3 lg:grid-cols-3 lg:gap-4">
+            {activeClasses.map((cls) => (
+              <button
+                key={cls.id}
+                type="button"
+                onClick={() => onSelectClass(cls.id)}
+                className="flex w-full min-h-[68px] items-center justify-between gap-3 rounded-2xl bg-white px-4 py-3.5 text-left shadow-sm border border-slate-100 hover:border-emerald-300 hover:bg-emerald-50/20 active:scale-[0.99] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <p className="truncate text-lg font-bold text-slate-900">{cls.name}</p>
+                    <SyncBadge hasPendingWrites={cls.hasPendingWrites} lang={lang} />
+                  </div>
+                  <p className="mt-0.5 text-base text-slate-600 tabular-nums">
+                    {cls.studentCount} {t.studentsCountLabel}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <div className="text-right">
+                    <p
+                      className={`text-lg font-bold tabular-nums ${
+                        cls.totalDues > 0 ? 'text-red-600' : 'text-emerald-700'
+                      }`}
+                    >
+                      {formatRupees(cls.totalDues)}
+                    </p>
+                    <p className="text-sm text-slate-500">{t.duesLabel}</p>
+                  </div>
+                  <ChevronRight className="h-5 w-5 text-slate-400" />
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+};
