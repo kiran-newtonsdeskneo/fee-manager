@@ -5,11 +5,15 @@ import path from 'path';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
-// Edit REPO_NAME if your GitHub repository name is different
+// Edit REPO_NAME if building for GitHub Pages outside GitHub Actions
 const REPO_NAME = 'newtons-desk';
-const BASE_PATH = `/${REPO_NAME}/`;
 
 export default defineConfig(() => {
+  const ghRepoName = process.env.GITHUB_REPOSITORY?.split('/')[1];
+  const isGitHubPages =
+    process.env.GITHUB_ACTIONS === 'true' || process.env.GH_PAGES === 'true';
+  const BASE_PATH = isGitHubPages ? `/${ghRepoName || REPO_NAME}/` : '/';
+
   return {
     base: BASE_PATH,
     plugins: [
@@ -91,7 +95,7 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: true,
+          enabled: false,
           type: 'module',
         },
       }),

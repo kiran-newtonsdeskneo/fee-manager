@@ -27,9 +27,11 @@ jobs:
           node-version: 22
 
       - name: Install dependencies
-        run: npm install --legacy-peer-deps
+        run: npm ci
 
       - name: Build
+        env:
+          GH_PAGES: 'true'
         run: npm run build
 
       - name: Setup Pages

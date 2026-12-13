@@ -191,8 +191,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
   const handleClearDataConfirm = async () => {
     setClearingData(true);
+    setError(null);
     try {
       await onClearData();
+    } catch (err) {
+      setError(getFriendlyErrorMessage(err, lang));
     } finally {
       setClearingData(false);
       setConfirmClearData(false);

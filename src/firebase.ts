@@ -3,6 +3,7 @@ import { Auth, browserLocalPersistence, getAuth, setPersistence } from 'firebase
 import {
   CACHE_SIZE_UNLIMITED,
   Firestore,
+  getFirestore,
   initializeFirestore,
   persistentLocalCache,
   persistentMultipleTabManager,
@@ -36,12 +37,16 @@ export function getFirebaseServices(): {
     void setPersistence(authInstance, browserLocalPersistence).catch(() => {
       // Fallback safely if persistence is restricted in private browsing
     });
-    dbInstance = initializeFirestore(appInstance, {
-      localCache: persistentLocalCache({
-        tabManager: persistentMultipleTabManager(),
-        cacheSizeBytes: CACHE_SIZE_UNLIMITED,
-      }),
-    });
+    try {
+      dbInstance = initializeFirestore(appInstance, {
+        localCache: persistentLocalCache({
+          tabManager: persistentMultipleTabManager(),
+          cacheSizeBytes: CACHE_SIZE_UNLIMITED,
+        }),
+      });
+    } catch {
+      dbInstance = getFirestore(appInstance);
+    }
   }
 
   return {

@@ -9,6 +9,7 @@ import {
   Settings as SettingsIcon,
   Users,
   Wrench,
+  X,
 } from 'lucide-react';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { MoveClassModal } from './components/MoveClassModal';
@@ -691,9 +692,17 @@ export default function App() {
           {dataError && (
             <div
               role="alert"
-              className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-base font-medium text-red-700"
+              className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-base font-medium text-red-700"
             >
-              {dataError}
+              <span>{dataError}</span>
+              <button
+                type="button"
+                onClick={() => setDataError(null)}
+                aria-label={t.closeButton}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-red-600 hover:bg-red-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
             </div>
           )}
 
