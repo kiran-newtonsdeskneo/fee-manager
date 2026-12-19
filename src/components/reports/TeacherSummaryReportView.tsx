@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Printer } from 'lucide-react';
+import { LockedMonthBadge } from '../LockedMonthBadge';
 import { TeacherDiaryPrintPortal } from './TeacherDiaryPrintPortal';
 import { formatRupees, todayISO, translations } from '../../i18n/translations';
+import { isMonthLocked } from '../../utils/reportCalculations';
 import {
   AppConfigDoc,
   ClassDoc,
@@ -92,12 +94,17 @@ export const TeacherSummaryReportView: React.FC<TeacherSummaryReportViewProps> =
 
         <section className="rounded-2xl border border-slate-100 bg-white p-4 md:p-5 shadow-sm">
           <div className="max-w-xs">
-            <label
-              htmlFor="tsum-month"
-              className="block text-[17px] md:text-base font-semibold text-slate-800"
-            >
-              {t.selectMonthLabel}
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="tsum-month"
+                className="block text-[17px] md:text-base font-semibold text-slate-800"
+              >
+                {t.selectMonthLabel}
+              </label>
+              {isMonthLocked(month, appConfig?.lockedUntilMonth) && (
+                <LockedMonthBadge lang={lang} />
+              )}
+            </div>
             <input
               id="tsum-month"
               type="month"

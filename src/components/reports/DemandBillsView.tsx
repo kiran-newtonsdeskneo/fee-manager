@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, Check, Eye, MessageCircle, Printer, X } from 'lucide-react';
 import { formatRupees, todayISO, translations } from '../../i18n/translations';
@@ -8,12 +8,19 @@ import {
   formatMonthLabel,
 } from '../../utils/messageTemplates';
 import { formatDateDDMMYYYY } from '../../utils/numberToWords';
-import { DemandBillRow, computeDemandBillForStudent } from '../../utils/reportCalculations';
+import {
+  DemandBillRow,
+  computeDemandBillForStudent,
+  isMonthLocked,
+} from '../../utils/reportCalculations';
+import { LockedMonthBadge } from '../LockedMonthBadge';
 import { CustomWhatsAppSharePayload } from '../WhatsAppShareModal';
 
 interface DemandBillsViewProps {
   lang: Language;
   initialMonth?: string;
+  initialSelectedIds?: string[];
+  onClearInitialSelection?: () => void;
   classes: ClassDoc[];
   students: StudentDoc[];
   charges: ChargeDoc[];
@@ -106,6 +113,15 @@ const DemandBillPrintableCard: React.FC<{
           </span>
         </div>
 
+        {bill.discountsThisMonth > 0 && (
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-slate-700">{t.discountLineLabel}</span>
+            <span className="font-semibold text-emerald-700 tabular-nums">
+              {formatRupees(bill.discountsThisMonth)}
+            </span>
+          </div>
+        )}
+
         <div className="flex items-center justify-between gap-2">
           <span className="text-slate-700">{t.paidThisMonthLine}</span>
           <span className="font-semibold text-emerald-700 tabular-nums">
@@ -147,6 +163,8 @@ const DemandBillPrintableCard: React.FC<{
 export const DemandBillsView: React.FC<DemandBillsViewProps> = ({
   lang,
   initialMonth,
+  initialSelectedIds,
+  onClearInitialSelection,
   classes,
   students,
   charges,
@@ -162,8 +180,19 @@ export const DemandBillsView: React.FC<DemandBillsViewProps> = ({
   const [selectedStudentId, setSelectedStudentId] = useState<string>('');
   const [onlyWithDues, setOnlyWithDues] = useState(true);
   const [dueByDate, setDueByDate] = useState('');
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(
+    () => new Set(initialSelectedIds || [])
+  );
   const [singleBillStudentId, setSingleBillStudentId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialSelectedIds && initialSelectedIds.length > 0) {
+      setOnlyWithDues(true);
+      setFilterMode('all');
+      setSelectedIds(new Set(initialSelectedIds));
+      onClearInitialSelection?.();
+    }
+  }, [initialSelectedIds, onClearInitialSelection]);
 
   const activeClasses = useMemo(
     () => classes.filter((c) => c.active).sort((a, b) => a.name.localeCompare(b.name)),
@@ -334,12 +363,17 @@ export const DemandBillsView: React.FC<DemandBillsViewProps> = ({
         <section className="rounded-2xl border border-slate-100 bg-white p-4 md:p-5 shadow-sm space-y-4">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             <div>
-              <label
-                htmlFor="db-month"
-                className="block text-[17px] md:text-base font-semibold text-slate-800"
-              >
-                {t.billMonthLabel}
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="db-month"
+                  className="block text-[17px] md:text-base font-semibold text-slate-800"
+                >
+                  {t.billMonthLabel}
+                </label>
+                {isMonthLocked(month, appConfig?.lockedUntilMonth) && (
+                  <LockedMonthBadge lang={lang} />
+                )}
+              </div>
               <input
                 id="db-month"
                 type="month"

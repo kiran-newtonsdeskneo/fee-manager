@@ -1,9 +1,13 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowLeft, Banknote, CheckCircle2 } from 'lucide-react';
+import { ArrowLeft, Ban, Banknote, CheckCircle2, X } from 'lucide-react';
+import { ConfirmDialog } from '../ConfirmDialog';
+import { LockedMonthBadge } from '../LockedMonthBadge';
+import { LockedMonthOverrideDialog } from '../LockedMonthOverrideDialog';
 import { SyncBadge } from '../SyncBadge';
-import { generateTeacherSalaryBatch } from '../../data/ops';
+import { generateTeacherSalaryBatch, voidTeacherPayroll } from '../../data/ops';
 import { formatRupees, getFriendlyErrorMessage, todayISO, translations } from '../../i18n/translations';
 import {
+  AppConfigDoc,
   ClassDoc,
   ClassLogDoc,
   Language,
@@ -13,6 +17,7 @@ import {
   TeacherPayrollDoc,
   UserRole,
 } from '../../types';
+import { isMonthLocked } from '../../utils/reportCalculations';
 import {
   TeacherMonthDiarySummary,
   computeTeacherMonthDiarySummary,
@@ -27,6 +32,7 @@ interface GenerateTeacherSalaryViewProps {
   classLogs: ClassLogDoc[];
   monthSkips: MonthSkipDoc[];
   teacherPayrolls: TeacherPayrollDoc[];
+  appConfig?: AppConfigDoc | null;
   onBack: () => void;
   onOpenTeacherLogs: (month: string, teacherId: string) => void;
 }
@@ -40,6 +46,7 @@ export const GenerateTeacherSalaryView: React.FC<GenerateTeacherSalaryViewProps>
   classLogs,
   monthSkips,
   teacherPayrolls,
+  appConfig,
   onBack,
   onOpenTeacherLogs,
 }) => {
@@ -49,6 +56,21 @@ export const GenerateTeacherSalaryView: React.FC<GenerateTeacherSalaryViewProps>
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  const [genLockOverrideOpen, setGenLockOverrideOpen] = useState(false);
+
+  // Void payroll state
+  const [voidTarget, setVoidTarget] = useState<{
+    payroll: TeacherPayrollDoc;
+    teacherName: string;
+  } | null>(null);
+  const [voidReason, setVoidReason] = useState('');
+  const [voidConfirmOpen, setVoidConfirmOpen] = useState(false);
+  const [voidLockOverrideOpen, setVoidLockOverrideOpen] = useState(false);
+  const [voiding, setVoiding] = useState(false);
+
+  const lockedUntilMonth = appConfig?.lockedUntilMonth?.trim() || '';
+  const monthIsLocked = isMonthLocked(month, lockedUntilMonth);
 
   const payModeLabel = (mode: TeacherPayMode): string => {
     switch (mode) {
@@ -108,7 +130,7 @@ export const GenerateTeacherSalaryView: React.FC<GenerateTeacherSalaryViewProps>
 
   if (role !== 'admin') return null;
 
-  const handleGenerate = async () => {
+  const executeGenerate = async (overrideReason?: string) => {
     if (saving || pendingItems.length === 0) return;
     setSaving(true);
     setError(null);
@@ -119,14 +141,92 @@ export const GenerateTeacherSalaryView: React.FC<GenerateTeacherSalaryViewProps>
         items: pendingItems,
         byUid: uid,
         role,
+        lockedUntilMonth,
+        allowLockedMonthOverride: Boolean(overrideReason),
+        lockedMonthOverrideReason: overrideReason,
       });
+      setGenLockOverrideOpen(false);
       setSuccessMsg(t.salaryGeneratedSuccessToast.replace('{count}', String(count)));
     } catch (err) {
+      setGenLockOverrideOpen(false);
       setError(getFriendlyErrorMessage(err, lang));
     } finally {
       setSaving(false);
     }
   };
+
+  const handleGenerateClick = () => {
+    if (saving || pendingItems.length === 0) return;
+    if (monthIsLocked) {
+      setGenLockOverrideOpen(true);
+      return;
+    }
+    void executeGenerate();
+  };
+
+  const openVoidPayroll = (payroll: TeacherPayrollDoc, teacherName: string) => {
+    if (payroll.voided) return;
+    setVoidTarget({ payroll, teacherName });
+    setVoidReason('');
+    setVoidConfirmOpen(false);
+    setVoidLockOverrideOpen(false);
+    setError(null);
+  };
+
+  const handleVoidFormSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!voidReason.trim()) {
+      setError(t.errVoidPayrollReasonRequired);
+      return;
+    }
+    setError(null);
+    setVoidConfirmOpen(true);
+  };
+
+  const executeVoidPayroll = async (overrideReason?: string) => {
+    if (!voidTarget || voiding) return;
+    setVoiding(true);
+    setError(null);
+    try {
+      await voidTeacherPayroll({
+        payroll: voidTarget.payroll,
+        reason: voidReason,
+        teacherName: voidTarget.teacherName,
+        byUid: uid,
+        role,
+        lockedUntilMonth,
+        allowLockedMonthOverride: Boolean(overrideReason),
+        lockedMonthOverrideReason: overrideReason,
+      });
+      setVoidConfirmOpen(false);
+      setVoidLockOverrideOpen(false);
+      setVoidTarget(null);
+      setVoidReason('');
+    } catch (err) {
+      setVoidConfirmOpen(false);
+      setVoidLockOverrideOpen(false);
+      setError(getFriendlyErrorMessage(err, lang));
+    } finally {
+      setVoiding(false);
+    }
+  };
+
+  const handleConfirmVoidPayroll = () => {
+    if (!voidTarget) return;
+    if (isMonthLocked(voidTarget.payroll.month, lockedUntilMonth)) {
+      setVoidConfirmOpen(false);
+      setVoidLockOverrideOpen(true);
+      return;
+    }
+    void executeVoidPayroll();
+  };
+
+  const voidDesc = voidTarget
+    ? t.voidSalaryDesc
+        .replace('{name}', voidTarget.teacherName)
+        .replace('{month}', voidTarget.payroll.month)
+        .replace('{amount}', formatRupees(voidTarget.payroll.totalAmount))
+    : '';
 
   return (
     <div className="space-y-5 pb-6">
@@ -163,12 +263,15 @@ export const GenerateTeacherSalaryView: React.FC<GenerateTeacherSalaryViewProps>
       <section className="rounded-2xl border border-slate-100 bg-white p-4 md:p-5 shadow-sm space-y-4">
         <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
           <div className="w-full md:max-w-xs">
-            <label
-              htmlFor="sal-month"
-              className="block text-[17px] md:text-base font-semibold text-slate-800"
-            >
-              {t.selectMonthLabel}
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="sal-month"
+                className="block text-[17px] md:text-base font-semibold text-slate-800"
+              >
+                {t.selectMonthLabel}
+              </label>
+              {monthIsLocked && <LockedMonthBadge lang={lang} />}
+            </div>
             <input
               id="sal-month"
               type="month"
@@ -186,7 +289,7 @@ export const GenerateTeacherSalaryView: React.FC<GenerateTeacherSalaryViewProps>
             <button
               type="button"
               disabled={saving}
-              onClick={() => void handleGenerate()}
+              onClick={handleGenerateClick}
               className="inline-flex w-full md:w-auto min-h-[52px] md:min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[#00C896] px-5 py-3 text-[17px] md:text-base font-bold text-white shadow-sm hover:bg-[#00b386] active:scale-[0.99] transition disabled:opacity-50"
             >
               <Banknote className="h-5 w-5 shrink-0" />
@@ -224,6 +327,7 @@ export const GenerateTeacherSalaryView: React.FC<GenerateTeacherSalaryViewProps>
                   <th className="py-3 px-4 text-right font-semibold">
                     {t.salaryPayableAmountLabel}
                   </th>
+                  <th className="py-3 px-4 text-right font-semibold">{t.actionsColumn}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -280,6 +384,18 @@ export const GenerateTeacherSalaryView: React.FC<GenerateTeacherSalaryViewProps>
                       </td>
                       <td className="py-3 px-4 text-right font-bold tabular-nums text-emerald-700">
                         {formatRupees(payable)}
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        {existingPayroll && (
+                          <button
+                            type="button"
+                            onClick={() => openVoidPayroll(existingPayroll, teacher.name)}
+                            className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-sm font-semibold text-red-700 hover:bg-red-100"
+                          >
+                            <Ban className="h-4 w-4" />
+                            <span>{t.voidSalaryButton}</span>
+                          </button>
+                        )}
                       </td>
                     </tr>
                   );
@@ -341,12 +457,126 @@ export const GenerateTeacherSalaryView: React.FC<GenerateTeacherSalaryViewProps>
                       {t.fromNLogsLink.replace('{count}', String(logCount))}
                     </button>
                   </div>
+
+                  {existingPayroll && (
+                    <button
+                      type="button"
+                      onClick={() => openVoidPayroll(existingPayroll, teacher.name)}
+                      className="inline-flex w-full min-h-[52px] items-center justify-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-[17px] font-semibold text-red-700 hover:bg-red-100"
+                    >
+                      <Ban className="h-5 w-5" />
+                      <span>{t.voidSalaryButton}</span>
+                    </button>
+                  )}
                 </div>
               );
             })}
           </div>
         </section>
       )}
+
+      {/* Generate Locked-Month Override Dialog */}
+      <LockedMonthOverrideDialog
+        open={genLockOverrideOpen}
+        lang={lang}
+        lockedUntilMonth={lockedUntilMonth}
+        loading={saving}
+        onConfirm={(overrideReason) => void executeGenerate(overrideReason)}
+        onCancel={() => setGenLockOverrideOpen(false)}
+      />
+
+      {/* Void Payroll Modal */}
+      {voidTarget && (
+        <div
+          className="fixed inset-0 z-50 flex flex-col bg-white overflow-y-auto md:items-center md:justify-center md:bg-slate-900/50 md:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !voiding) setVoidTarget(null);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="w-full min-h-full px-4 py-4 md:min-h-0 md:max-w-md md:rounded-2xl md:bg-white md:p-6 md:shadow-xl"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="text-[22px] md:text-xl font-bold text-slate-900">
+                {t.voidSalaryTitle}
+              </h3>
+              <button
+                type="button"
+                disabled={voiding}
+                onClick={() => setVoidTarget(null)}
+                aria-label={t.closeButton}
+                className="flex h-12 w-12 md:h-11 md:w-11 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <p className="mt-2 text-[15px] md:text-sm text-slate-600">{voidDesc}</p>
+
+            <form onSubmit={handleVoidFormSubmit} className="mt-4 space-y-4">
+              <div>
+                <label
+                  htmlFor="void-payroll-reason"
+                  className="block text-[17px] md:text-base font-semibold text-slate-800"
+                >
+                  {t.voidReasonInputLabel} *
+                </label>
+                <input
+                  id="void-payroll-reason"
+                  type="text"
+                  required
+                  value={voidReason}
+                  placeholder={t.voidReasonPlaceholder}
+                  onChange={(e) => setVoidReason(e.target.value)}
+                  className="mt-1.5 w-full min-h-[52px] md:min-h-[48px] rounded-xl border border-slate-200 px-3.5 py-2.5 text-[17px] md:text-base text-slate-900 focus:border-red-500 focus:outline-none focus:ring-2 focus:ring-red-200"
+                />
+              </div>
+
+              <div className="flex flex-col-reverse gap-3 pt-2 md:flex-row">
+                <button
+                  type="button"
+                  disabled={voiding}
+                  onClick={() => setVoidTarget(null)}
+                  className="w-full md:flex-1 min-h-[52px] md:min-h-[48px] rounded-xl border border-slate-200 bg-white px-4 py-3 text-[17px] md:text-base font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  {t.cancelButton}
+                </button>
+                <button
+                  type="submit"
+                  disabled={voiding}
+                  className="w-full md:flex-1 min-h-[52px] md:min-h-[48px] rounded-xl bg-red-600 px-4 py-3 text-[17px] md:text-base font-bold text-white hover:bg-red-700"
+                >
+                  {t.continueToConfirmButton}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={voidConfirmOpen}
+        title={t.voidSalaryTitle}
+        description={voidDesc}
+        confirmLabel={t.voidSalaryButton}
+        cancelLabel={t.cancelButton}
+        destructive
+        loading={voiding}
+        onConfirm={handleConfirmVoidPayroll}
+        onCancel={() => setVoidConfirmOpen(false)}
+      />
+
+      <LockedMonthOverrideDialog
+        open={voidLockOverrideOpen}
+        lang={lang}
+        lockedUntilMonth={lockedUntilMonth}
+        description={voidDesc}
+        loading={voiding}
+        onConfirm={(overrideReason) => void executeVoidPayroll(overrideReason)}
+        onCancel={() => setVoidLockOverrideOpen(false)}
+      />
     </div>
   );
 };

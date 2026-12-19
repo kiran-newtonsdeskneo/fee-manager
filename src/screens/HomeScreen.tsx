@@ -1,10 +1,12 @@
 import React from 'react';
-import { BookOpen, ChevronRight, DatabaseBackup, FolderOpen, Settings } from 'lucide-react';
+import { BookOpen, ChevronRight, DatabaseBackup, FolderOpen, Lock, Settings } from 'lucide-react';
 import { HomeSkeleton } from '../components/Skeletons';
 import { SyncBadge } from '../components/SyncBadge';
 import { getCreatedAtMillis } from '../data/ops';
 import { formatRupees, todayISO, translations } from '../i18n/translations';
 import { AppConfigDoc, ClassDoc, Language, PaymentDoc, StudentDoc, UserRole } from '../types';
+import { formatMonthLabel } from '../utils/messageTemplates';
+import { shiftMonthISO } from '../utils/reportCalculations';
 
 interface HomeScreenProps {
   lang: Language;
@@ -18,6 +20,7 @@ interface HomeScreenProps {
   onOpenSettings: () => void;
   onOpenBackup: () => void;
   onOpenLogClass?: () => void;
+  onOpenMonthLock?: () => void;
 }
 
 const BACKUP_REMINDER_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
@@ -34,6 +37,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onOpenSettings,
   onOpenBackup,
   onOpenLogClass,
+  onOpenMonthLock,
 }) => {
   const t = translations[lang];
 
@@ -61,6 +65,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     appConfig !== null &&
     (!lastBackupMs || Date.now() - lastBackupMs > BACKUP_REMINDER_MAX_AGE_MS);
 
+  const lastMonth = shiftMonthISO(currentMonth, -1);
+  const isFirst5Days = new Date().getDate() <= 5;
+  const lockedUntil = (appConfig?.lockedUntilMonth || '').trim();
+  const showMonthLockHint =
+    role === 'admin' &&
+    Boolean(onOpenMonthLock) &&
+    isFirst5Days &&
+    (!lockedUntil || lockedUntil < lastMonth);
+
   return (
     <div className="space-y-5">
       {role === 'teacher' && onOpenLogClass && (
@@ -72,6 +85,31 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           <BookOpen className="h-6 w-6 shrink-0" />
           <span>{t.logTodaysClassButton}</span>
         </button>
+      )}
+
+      {showMonthLockHint && onOpenMonthLock && (
+        <div className="flex flex-col gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-[#008c69]">
+              <Lock className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[17px] md:text-base font-bold text-slate-900">
+                {t.homeLockLastMonthTitle}
+              </p>
+              <p className="mt-0.5 text-[15px] md:text-sm text-slate-700">
+                {t.homeLockLastMonthDesc.replace('{month}', formatMonthLabel(lastMonth, lang))}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenMonthLock}
+            className="inline-flex w-full sm:w-auto min-h-[52px] md:min-h-[40px] shrink-0 items-center justify-center rounded-xl border border-emerald-300 bg-white px-4 py-2 text-[16px] md:text-sm font-semibold text-[#008c69] hover:bg-emerald-50 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+          >
+            {t.homeLockLastMonthBtn}
+          </button>
+        </div>
       )}
 
       {showBackupReminder && (

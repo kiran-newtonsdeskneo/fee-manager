@@ -9,17 +9,22 @@ import {
   MessageCircle,
   Minimize2,
   Pencil,
+  Percent,
   Receipt,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { DiscountModal } from '../components/DiscountModal';
+import { LockedMonthBadge } from '../components/LockedMonthBadge';
 import { ListSkeleton } from '../components/Skeletons';
 import { SyncBadge } from '../components/SyncBadge';
 import { deactivateStudent, getCreatedAtMillis } from '../data/ops';
 import { formatRupees, getFriendlyErrorMessage, translations } from '../i18n/translations';
-import { ChargeDoc, ClassDoc, Language, PaymentDoc, StudentDoc, UserRole } from '../types';
+import { AppConfigDoc, ChargeDoc, ClassDoc, Language, PaymentDoc, StudentDoc, UserRole } from '../types';
 import { formatDateDDMMYYYY, getPaymentMethodLabel } from '../utils/numberToWords';
+import { isMonthLocked } from '../utils/reportCalculations';
 
 interface StudentDetailScreenProps {
   lang: Language;
@@ -29,6 +34,7 @@ interface StudentDetailScreenProps {
   classDoc?: ClassDoc;
   charges: ChargeDoc[];
   payments: PaymentDoc[];
+  appConfig?: AppConfigDoc | null;
   loadingLedger?: boolean;
   isSidePanel?: boolean;
   isExpanded?: boolean;
@@ -99,6 +105,7 @@ export const StudentDetailScreen: React.FC<StudentDetailScreenProps> = ({
   classDoc,
   charges,
   payments,
+  appConfig,
   loadingLedger = false,
   isSidePanel = false,
   isExpanded = false,
@@ -117,6 +124,8 @@ export const StudentDetailScreen: React.FC<StudentDetailScreenProps> = ({
   const [confirmDeactivate, setConfirmDeactivate] = useState(false);
   const [deactivating, setDeactivating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [discountMode, setDiscountMode] = useState<null | 'discount' | 'waive'>(null);
+  const [discountToast, setDiscountToast] = useState<string | null>(null);
 
   const handleDeactivate = async () => {
     setDeactivating(true);
@@ -163,13 +172,19 @@ export const StudentDetailScreen: React.FC<StudentDetailScreenProps> = ({
     const rawItems: RawStatementRow[] = [];
 
     studentCharges.forEach((ch) => {
-      const fallbackDate =
-        ch.type === 'opening'
-          ? student.joinDate || '0000-01-01'
-          : ch.month
-            ? `${ch.month}-01`
-            : student.joinDate || '0000-01-01';
-      const dateStr = toISODateFromTimestamp(ch.createdAt, fallbackDate);
+      let dateStr: string;
+      if (ch.type === 'monthly') {
+        dateStr = ch.month
+          ? `${ch.month}-01`
+          : toISODateFromTimestamp(ch.createdAt, student.joinDate || '0000-01-01');
+      } else if (ch.type === 'opening') {
+        dateStr = student.joinDate || toISODateFromTimestamp(ch.createdAt, '0000-01-01');
+      } else {
+        const fallbackDate = ch.month
+          ? `${ch.month}-01`
+          : student.joinDate || '0000-01-01';
+        dateStr = toISODateFromTimestamp(ch.createdAt, fallbackDate);
+      }
       const sortMs = getCreatedAtMillis(ch.createdAt);
       const label = `${chargeTypeLabel(ch.type)}${ch.month ? ` (${ch.month})` : ''}`;
       rawItems.push({
@@ -249,7 +264,7 @@ export const StudentDetailScreen: React.FC<StudentDetailScreenProps> = ({
     }
     return (
       <span className="text-[15px] md:text-sm font-medium text-slate-600 tabular-nums">
-        {t.runningBalanceShort}: 0
+        {t.runningBalanceShort}: {formatRupees(0)}
       </span>
     );
   };
@@ -303,6 +318,12 @@ export const StudentDetailScreen: React.FC<StudentDetailScreenProps> = ({
       {error && (
         <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[17px] md:text-base font-medium text-red-700">
           {error}
+        </div>
+      )}
+
+      {discountToast && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[17px] md:text-base font-semibold text-emerald-800">
+          {discountToast}
         </div>
       )}
 
@@ -406,34 +427,64 @@ export const StudentDetailScreen: React.FC<StudentDetailScreenProps> = ({
             </button>
 
             {role === 'admin' && (
-              <div className="flex flex-col gap-2.5 md:flex-row md:flex-wrap">
-                <button
-                  type="button"
-                  onClick={onEdit}
-                  className="w-full md:flex-1 min-h-[52px] md:min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-[17px] md:text-base font-semibold text-slate-800 hover:bg-slate-50 active:scale-[0.98] transition whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
-                >
-                  <Pencil className="h-4 w-4" />
-                  <span>{t.editButton}</span>
-                </button>
+              <>
+                <div className="flex flex-col gap-2.5 md:flex-row md:flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDiscountToast(null);
+                      setDiscountMode('discount');
+                    }}
+                    className="w-full md:flex-1 min-h-[52px] md:min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-[17px] md:text-base font-semibold text-emerald-800 hover:bg-emerald-100 active:scale-[0.98] transition whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+                  >
+                    <Percent className="h-4 w-4" />
+                    <span>{t.giveDiscountButton}</span>
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={onMoveClass}
-                  className="w-full md:flex-1 min-h-[52px] md:min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-[17px] md:text-base font-semibold text-slate-800 hover:bg-slate-50 active:scale-[0.98] transition whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
-                >
-                  <ArrowRightLeft className="h-4 w-4" />
-                  <span>{t.moveClassButton}</span>
-                </button>
+                  {isDue && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDiscountToast(null);
+                        setDiscountMode('waive');
+                      }}
+                      className="w-full md:flex-1 min-h-[52px] md:min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-[17px] md:text-base font-semibold text-amber-800 hover:bg-amber-100 active:scale-[0.98] transition whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                    >
+                      <Sparkles className="h-4 w-4" />
+                      <span>{t.waiveFullDueButton}</span>
+                    </button>
+                  )}
+                </div>
 
-                <button
-                  type="button"
-                  onClick={() => setConfirmDeactivate(true)}
-                  className="w-full md:w-auto min-h-[52px] md:min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-[17px] md:text-base font-semibold text-red-700 hover:bg-red-100 active:scale-[0.98] transition whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
-                >
-                  <Trash2 className="h-4 w-4" />
-                  <span>{t.deactivateButton}</span>
-                </button>
-              </div>
+                <div className="flex flex-col gap-2.5 md:flex-row md:flex-wrap">
+                  <button
+                    type="button"
+                    onClick={onEdit}
+                    className="w-full md:flex-1 min-h-[52px] md:min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-[17px] md:text-base font-semibold text-slate-800 hover:bg-slate-50 active:scale-[0.98] transition whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+                  >
+                    <Pencil className="h-4 w-4" />
+                    <span>{t.editButton}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={onMoveClass}
+                    className="w-full md:flex-1 min-h-[52px] md:min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-[17px] md:text-base font-semibold text-slate-800 hover:bg-slate-50 active:scale-[0.98] transition whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+                  >
+                    <ArrowRightLeft className="h-4 w-4" />
+                    <span>{t.moveClassButton}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeactivate(true)}
+                    className="w-full md:w-auto min-h-[52px] md:min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-[17px] md:text-base font-semibold text-red-700 hover:bg-red-100 active:scale-[0.98] transition whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                    <span>{t.deactivateButton}</span>
+                  </button>
+                </div>
+              </>
             )}
           </div>
         </div>
@@ -485,6 +536,9 @@ export const StudentDetailScreen: React.FC<StudentDetailScreenProps> = ({
                               {row.description}
                             </span>
                             <SyncBadge hasPendingWrites={row.hasPendingWrites} lang={lang} />
+                            {isMonthLocked(row.date, appConfig?.lockedUntilMonth) && (
+                              <LockedMonthBadge lang={lang} />
+                            )}
                             {row.voided && (
                               <span className="rounded-md bg-red-100 px-2 py-0.5 text-[14px] md:text-sm font-bold text-red-700">
                                 {t.cancelledLabel}
@@ -512,6 +566,10 @@ export const StudentDetailScreen: React.FC<StudentDetailScreenProps> = ({
                               {row.description}
                             </span>
                             <SyncBadge hasPendingWrites={row.hasPendingWrites} lang={lang} />
+                            {isMonthLocked(
+                              row.charge.month ? `${row.charge.month}-01` : row.date,
+                              appConfig?.lockedUntilMonth
+                            ) && <LockedMonthBadge lang={lang} />}
                             {row.voided && (
                               <span className="rounded-md bg-red-100 px-2 py-0.5 text-[14px] md:text-sm font-bold text-red-700">
                                 {t.cancelledLabel}
@@ -603,6 +661,18 @@ export const StudentDetailScreen: React.FC<StudentDetailScreenProps> = ({
         loading={deactivating}
         onConfirm={() => void handleDeactivate()}
         onCancel={() => setConfirmDeactivate(false)}
+      />
+
+      <DiscountModal
+        open={discountMode !== null}
+        mode={discountMode || 'discount'}
+        lang={lang}
+        student={student}
+        byUid={uid}
+        role={role}
+        lockedUntilMonth={appConfig?.lockedUntilMonth}
+        onSaved={(msg) => setDiscountToast(msg)}
+        onClose={() => setDiscountMode(null)}
       />
     </div>
   );

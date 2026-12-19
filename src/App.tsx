@@ -52,7 +52,7 @@ import { InitialSyncScreen } from './screens/InitialSyncScreen';
 import { LoginScreen } from './screens/LoginScreen';
 import { PlaceholderScreen } from './screens/PlaceholderScreen';
 import { ReportsScreen, ReportsSubView } from './screens/ReportsScreen';
-import { SettingsScreen } from './screens/SettingsScreen';
+import { SettingsScreen, SettingsSection } from './screens/SettingsScreen';
 import { StudentDetailScreen } from './screens/StudentDetailScreen';
 import { StudentFormScreen } from './screens/StudentFormScreen';
 import { StudentsScreen } from './screens/StudentsScreen';
@@ -154,6 +154,9 @@ export default function App() {
   const [voidChargeTarget, setVoidChargeTarget] = useState<ChargeDoc | null>(null);
   const [requestedDataTool, setRequestedDataTool] = useState<DataToolsSubView | null>(null);
   const [requestedReportsView, setRequestedReportsView] = useState<ReportsSubView | null>(null);
+  const [requestedSettingsSection, setRequestedSettingsSection] = useState<SettingsSection | null>(
+    null
+  );
 
   const navigateTo = useCallback(
     (next: HashRouteState, options?: { replace?: boolean }) => {
@@ -225,6 +228,7 @@ export default function App() {
         setVoidChargeTarget(null);
         setRequestedDataTool(null);
         setRequestedReportsView(null);
+        setRequestedSettingsSection(null);
         setCollectPreselectStudentId(null);
         setDataError(null);
         setDataErrorIndexUrl(null);
@@ -720,6 +724,20 @@ export default function App() {
     });
   };
 
+  const handleOpenStudentById = (studentId: string) => {
+    const target = students.find((s) => s.id === studentId);
+    navigateTo({
+      activeTab: 'students',
+      selectedClassId: target?.classId || 'all',
+      studentView: { mode: 'detail', studentId },
+    });
+  };
+
+  const handleOpenReceiptModal = (payment: PaymentDoc) => {
+    setReceiptJustSaved(false);
+    setActiveReceipt(payment);
+  };
+
   const liveReceipt = activeReceipt
     ? payments.find((p) => p.id === activeReceipt.id) || activeReceipt
     : null;
@@ -916,6 +934,10 @@ export default function App() {
                 setRequestedReportsView('class_log');
                 handleSwitchTab('reports');
               }}
+              onOpenMonthLock={() => {
+                setRequestedSettingsSection('monthLock');
+                handleSwitchTab('settings');
+              }}
             />
           )}
 
@@ -935,6 +957,8 @@ export default function App() {
                   role={userProfile.role}
                   classes={classes}
                   students={students}
+                  charges={charges}
+                  payments={payments}
                   loading={dataLoading}
                   selectedClassId={selectedClassId}
                   selectedStudentId={selectedStudent?.id || null}
@@ -981,6 +1005,7 @@ export default function App() {
                     classDoc={classes.find((c) => c.id === selectedStudent.classId)}
                     charges={charges}
                     payments={payments}
+                    appConfig={appConfig}
                     loadingLedger={dataLoading}
                     isSidePanel={!detailExpanded}
                     isExpanded={detailExpanded}
@@ -1143,6 +1168,7 @@ export default function App() {
               classLogs={classLogs}
               monthSkips={monthSkips}
               teacherPayrolls={teacherPayrolls}
+              users={users}
               appConfig={appConfig}
               loading={dataLoading}
               requestedSubView={requestedReportsView}
@@ -1151,6 +1177,8 @@ export default function App() {
                 setWhatsAppTarget(null);
                 setCustomWhatsAppShare(payload);
               }}
+              onOpenStudent={handleOpenStudentById}
+              onOpenReceipt={handleOpenReceiptModal}
             />
           )}
 
@@ -1171,6 +1199,10 @@ export default function App() {
               lastSyncedAt={lastSyncedAt}
               requestedDataTool={requestedDataTool}
               onClearRequestedDataTool={() => setRequestedDataTool(null)}
+              requestedSettingsSection={requestedSettingsSection}
+              onClearRequestedSettingsSection={() => setRequestedSettingsSection(null)}
+              onOpenStudent={handleOpenStudentById}
+              onOpenReceipt={handleOpenReceiptModal}
               onSyncNow={handleSyncNow}
               onClearData={handleClearData}
               onLogout={logoutUser}
@@ -1275,6 +1307,7 @@ export default function App() {
         role={userProfile.role}
         uid={userProfile.id}
         payment={voidTarget}
+        appConfig={appConfig}
         studentName={
           voidTarget ? students.find((s) => s.id === voidTarget.studentId)?.name : undefined
         }
@@ -1287,6 +1320,7 @@ export default function App() {
         role={userProfile.role}
         uid={userProfile.id}
         charge={voidChargeTarget}
+        appConfig={appConfig}
         studentName={
           voidChargeTarget
             ? students.find((s) => s.id === voidChargeTarget.studentId)?.name

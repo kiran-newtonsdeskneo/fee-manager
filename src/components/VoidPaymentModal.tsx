@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { voidPayment } from '../data/ops';
-import { formatRupees, getFriendlyErrorMessage, translations } from '../i18n/translations';
-import { Language, PaymentDoc, UserRole } from '../types';
+import { formatRupees, getFriendlyErrorMessage, todayISO, translations } from '../i18n/translations';
+import { AppConfigDoc, Language, PaymentDoc, UserRole } from '../types';
+import { isMonthLocked, toISODateFromTimestamp } from '../utils/reportCalculations';
 import { ConfirmDialog } from './ConfirmDialog';
+import { LockedMonthOverrideDialog } from './LockedMonthOverrideDialog';
 
 interface VoidPaymentModalProps {
   open: boolean;
@@ -12,6 +14,7 @@ interface VoidPaymentModalProps {
   uid: string;
   payment: PaymentDoc | null;
   studentName?: string;
+  appConfig?: AppConfigDoc | null;
   onClose: () => void;
   onVoided?: () => void;
 }
@@ -23,6 +26,7 @@ export const VoidPaymentModal: React.FC<VoidPaymentModalProps> = ({
   uid,
   payment,
   studentName,
+  appConfig,
   onClose,
   onVoided,
 }) => {
@@ -30,6 +34,7 @@ export const VoidPaymentModal: React.FC<VoidPaymentModalProps> = ({
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [lockOverrideOpen, setLockOverrideOpen] = useState(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -37,20 +42,25 @@ export const VoidPaymentModal: React.FC<VoidPaymentModalProps> = ({
       setReason('');
       setError(null);
       setConfirmOpen(false);
+      setLockOverrideOpen(false);
       setSaving(false);
     }
   }, [open, payment?.id]);
 
   useEffect(() => {
-    if (!open || confirmOpen) return;
+    if (!open || confirmOpen || lockOverrideOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, confirmOpen, onClose]);
+  }, [open, confirmOpen, lockOverrideOpen, onClose]);
 
   if (!open || !payment || role !== 'admin') return null;
+
+  const lockedUntilMonth = appConfig?.lockedUntilMonth?.trim() || '';
+  const paymentDate = payment.paidOn || toISODateFromTimestamp(payment.createdAt, todayISO());
+  const isLocked = isMonthLocked(paymentDate, lockedUntilMonth);
 
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -62,7 +72,7 @@ export const VoidPaymentModal: React.FC<VoidPaymentModalProps> = ({
     setConfirmOpen(true);
   };
 
-  const handleConfirmVoid = async () => {
+  const executeVoid = async (overrideReason?: string) => {
     setSaving(true);
     setError(null);
     try {
@@ -72,16 +82,30 @@ export const VoidPaymentModal: React.FC<VoidPaymentModalProps> = ({
         studentName,
         byUid: uid,
         role,
+        lockedUntilMonth,
+        allowLockedMonthOverride: Boolean(overrideReason),
+        lockedMonthOverrideReason: overrideReason,
       });
       setConfirmOpen(false);
+      setLockOverrideOpen(false);
       onVoided?.();
       onClose();
     } catch (err) {
       setConfirmOpen(false);
+      setLockOverrideOpen(false);
       setError(getFriendlyErrorMessage(err, lang));
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleConfirmVoid = () => {
+    if (isLocked) {
+      setConfirmOpen(false);
+      setLockOverrideOpen(true);
+      return;
+    }
+    void executeVoid();
   };
 
   const confirmDesc = t.voidConfirmDesc
@@ -172,8 +196,18 @@ export const VoidPaymentModal: React.FC<VoidPaymentModalProps> = ({
         cancelLabel={t.cancelButton}
         destructive
         loading={saving}
-        onConfirm={() => void handleConfirmVoid()}
+        onConfirm={handleConfirmVoid}
         onCancel={() => setConfirmOpen(false)}
+      />
+
+      <LockedMonthOverrideDialog
+        open={lockOverrideOpen}
+        lang={lang}
+        lockedUntilMonth={lockedUntilMonth}
+        description={confirmDesc}
+        loading={saving}
+        onConfirm={(overrideReason) => void executeVoid(overrideReason)}
+        onCancel={() => setLockOverrideOpen(false)}
       />
     </>
   );

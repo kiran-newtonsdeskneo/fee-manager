@@ -562,7 +562,15 @@ export const ExportDataView: React.FC<ExportDataViewProps> = ({
       const amt = Math.round(ch.amount);
       const due = amt > 0 ? amt : 0;
       const advance = amt < 0 ? Math.abs(amt) : 0;
-      const status = ch.voided ? 'Voided' : amt < 0 ? 'Advance' : amt > 0 ? 'Due' : 'Paid';
+      const status = ch.voided
+        ? 'Voided'
+        : ch.type === 'discount'
+          ? 'Discount'
+          : amt < 0
+            ? 'Credit'
+            : amt > 0
+              ? 'Due'
+              : 'Paid';
       const monthStr = getChargeMonthISO(ch);
       const dateStr = getChargeDateISO(ch);
 

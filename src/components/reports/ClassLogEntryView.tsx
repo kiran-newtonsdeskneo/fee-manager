@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowLeft, BookOpen, CheckCircle2, Minus, Plus } from 'lucide-react';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { LockedMonthBadge } from '../LockedMonthBadge';
+import { LockedMonthOverrideDialog } from '../LockedMonthOverrideDialog';
 import { SyncBadge } from '../SyncBadge';
 import { createClassLog } from '../../data/ops';
 import { getFriendlyErrorMessage, todayISO, translations } from '../../i18n/translations';
@@ -91,6 +93,7 @@ export const ClassLogEntryView: React.FC<ClassLogEntryViewProps> = ({
 
   const [duplicateConfirmOpen, setDuplicateConfirmOpen] = useState(false);
   const [lockedConfirmOpen, setLockedConfirmOpen] = useState(false);
+  const [lockedOverrideReason, setLockedOverrideReason] = useState('');
 
   const effectiveClassId =
     selectableClasses.some((c) => c.id === classId) ? classId : selectableClasses[0]?.id || '';
@@ -133,7 +136,7 @@ export const ClassLogEntryView: React.FC<ClassLogEntryViewProps> = ({
     });
   }, [classLogs, effectiveClassId, date, effectiveTeacher, uid]);
 
-  const executeSave = async (allowLockedOverride: boolean) => {
+  const executeSave = async (allowLockedOverride: boolean, overrideReason?: string) => {
     if (saving) return;
     if (!effectiveClassId || !selectedClassDoc) {
       setError(t.errRequiredFields);
@@ -162,12 +165,14 @@ export const ClassLogEntryView: React.FC<ClassLogEntryViewProps> = ({
         monthSkips,
         lockedUntilMonth,
         allowLockedMonthOverride: allowLockedOverride,
+        lockedMonthOverrideReason: overrideReason ?? lockedOverrideReason,
       });
       setSavedLogId(created.id);
       setSavedLogSnapshot(created);
       setSubject('');
       setPeriods(1);
       setNote('');
+      setLockedOverrideReason('');
     } catch (err) {
       setError(getFriendlyErrorMessage(err, lang));
     } finally {
@@ -323,12 +328,15 @@ export const ClassLogEntryView: React.FC<ClassLogEntryViewProps> = ({
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 {/* Date */}
                 <div>
-                  <label
-                    htmlFor="log-date"
-                    className="block text-[17px] md:text-base font-semibold text-slate-800"
-                  >
-                    {t.logDateLabel} *
-                  </label>
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="log-date"
+                      className="block text-[17px] md:text-base font-semibold text-slate-800"
+                    >
+                      {t.logDateLabel} *
+                    </label>
+                    {isMonthLocked && <LockedMonthBadge lang={lang} />}
+                  </div>
                   <input
                     id="log-date"
                     type="date"
@@ -338,6 +346,7 @@ export const ClassLogEntryView: React.FC<ClassLogEntryViewProps> = ({
                     max={today}
                     onChange={(e) => {
                       setDate(e.target.value);
+                      setLockedOverrideReason('');
                       setError(null);
                     }}
                     className="mt-1.5 w-full min-h-[52px] md:min-h-[48px] rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-[17px] md:text-base text-slate-900 tabular-nums focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
@@ -503,25 +512,24 @@ export const ClassLogEntryView: React.FC<ClassLogEntryViewProps> = ({
         loading={saving}
         onConfirm={() => {
           setDuplicateConfirmOpen(false);
-          void executeSave(lockedConfirmOpen);
+          void executeSave(Boolean(lockedOverrideReason), lockedOverrideReason);
         }}
         onCancel={() => setDuplicateConfirmOpen(false)}
       />
 
-      <ConfirmDialog
+      <LockedMonthOverrideDialog
         open={lockedConfirmOpen}
-        title={t.lockedLogOverrideTitle}
+        lang={lang}
+        lockedUntilMonth={lockedUntilMonth}
         description={t.lockedLogOverrideDesc.replace('{month}', lockedUntilMonth)}
-        confirmLabel={t.confirmButton}
-        cancelLabel={t.cancelButton}
-        destructive
         loading={saving}
-        onConfirm={() => {
+        onConfirm={(overrideReasonText) => {
           setLockedConfirmOpen(false);
+          setLockedOverrideReason(overrideReasonText);
           if (hasDuplicateToday) {
             setDuplicateConfirmOpen(true);
           } else {
-            void executeSave(true);
+            void executeSave(true, overrideReasonText);
           }
         }}
         onCancel={() => setLockedConfirmOpen(false)}

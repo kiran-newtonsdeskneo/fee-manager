@@ -9,6 +9,8 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { LockedMonthBadge } from '../LockedMonthBadge';
+import { LockedMonthOverrideDialog } from '../LockedMonthOverrideDialog';
 import {
   MonthlyFeeGenerationResult,
   extractFirestoreIndexInfo,
@@ -63,6 +65,7 @@ export const GenerateMonthlyFeesView: React.FC<GenerateMonthlyFeesViewProps> = (
   const [preview, setPreview] = useState<MonthlyFeePreviewResult | null>(null);
 
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [lockOverrideOpen, setLockOverrideOpen] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [progress, setProgress] = useState<{ current: number; total: number } | null>(null);
   const [result, setResult] = useState<MonthlyFeeGenerationResult | null>(null);
@@ -102,7 +105,7 @@ export const GenerateMonthlyFeesView: React.FC<GenerateMonthlyFeesViewProps> = (
   };
 
   const handleLoadPreview = async () => {
-    if (!isOnline || loadingPreview || generating || versionBlocked || monthLocked) return;
+    if (!isOnline || loadingPreview || generating || versionBlocked) return;
     if (classScope === 'specific' && selectedClassIds.length === 0) {
       setError(t.errRequiredFields);
       return;
@@ -127,11 +130,12 @@ export const GenerateMonthlyFeesView: React.FC<GenerateMonthlyFeesViewProps> = (
     }
   };
 
-  const handleConfirmGenerate = async () => {
+  const executeGenerate = async (overrideReason?: string) => {
     if (!preview || preview.billable.length === 0 || generating || !isOnline || versionBlocked) {
       return;
     }
     setConfirmOpen(false);
+    setLockOverrideOpen(false);
     setGenerating(true);
     setError(null);
     setIndexInfo(null);
@@ -145,6 +149,8 @@ export const GenerateMonthlyFeesView: React.FC<GenerateMonthlyFeesViewProps> = (
         byUid: uid,
         role,
         lockedUntilMonth: lockedUntil,
+        allowLockedMonthOverride: Boolean(overrideReason),
+        lockedMonthOverrideReason: overrideReason,
         onProgress: (current, total) => setProgress({ current, total }),
       });
       setResult(res);
@@ -159,6 +165,15 @@ export const GenerateMonthlyFeesView: React.FC<GenerateMonthlyFeesViewProps> = (
       setGenerating(false);
       setProgress(null);
     }
+  };
+
+  const handleConfirmGenerate = () => {
+    if (monthLocked) {
+      setConfirmOpen(false);
+      setLockOverrideOpen(true);
+      return;
+    }
+    void executeGenerate();
   };
 
   const skipReasonText = (reason: MonthlyFeeSkipReason): string => {
@@ -223,12 +238,15 @@ export const GenerateMonthlyFeesView: React.FC<GenerateMonthlyFeesViewProps> = (
       <section className="rounded-2xl border border-slate-100 bg-white p-4 md:p-5 shadow-sm space-y-4">
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <div>
-            <label
-              htmlFor="gen-month"
-              className="block text-[17px] md:text-base font-semibold text-slate-800"
-            >
-              {t.selectMonthLabel}
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="gen-month"
+                className="block text-[17px] md:text-base font-semibold text-slate-800"
+              >
+                {t.selectMonthLabel}
+              </label>
+              {monthLocked && <LockedMonthBadge lang={lang} />}
+            </div>
             <input
               id="gen-month"
               type="month"
@@ -347,7 +365,7 @@ export const GenerateMonthlyFeesView: React.FC<GenerateMonthlyFeesViewProps> = (
 
         <button
           type="button"
-          disabled={!isOnline || loadingPreview || generating || versionBlocked || monthLocked}
+          disabled={!isOnline || loadingPreview || generating || versionBlocked}
           onClick={() => void handleLoadPreview()}
           className="inline-flex w-full md:w-auto min-h-[52px] md:min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[#00C896] px-5 py-3 text-[17px] md:text-base font-bold text-white shadow-sm hover:bg-[#00b386] active:scale-[0.99] transition disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2"
         >
@@ -503,7 +521,7 @@ export const GenerateMonthlyFeesView: React.FC<GenerateMonthlyFeesViewProps> = (
           ) : (
             <button
               type="button"
-              disabled={!isOnline || generating || versionBlocked || monthLocked}
+              disabled={!isOnline || generating || versionBlocked}
               onClick={() => setConfirmOpen(true)}
               className="w-full min-h-[52px] md:min-h-[48px] rounded-xl bg-[#00C896] px-5 py-3 text-[17px] md:text-base font-bold text-white shadow-sm hover:bg-[#00b386] active:scale-[0.99] transition disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2"
             >
@@ -571,8 +589,18 @@ export const GenerateMonthlyFeesView: React.FC<GenerateMonthlyFeesViewProps> = (
         confirmLabel={t.generateChargesButton}
         cancelLabel={t.cancelButton}
         loading={generating}
-        onConfirm={() => void handleConfirmGenerate()}
+        onConfirm={handleConfirmGenerate}
         onCancel={() => setConfirmOpen(false)}
+      />
+
+      <LockedMonthOverrideDialog
+        open={lockOverrideOpen}
+        lang={lang}
+        lockedUntilMonth={lockedUntil}
+        description={confirmDesc}
+        loading={generating}
+        onConfirm={(overrideReason) => void executeGenerate(overrideReason)}
+        onCancel={() => setLockOverrideOpen(false)}
       />
     </div>
   );

@@ -2,14 +2,21 @@ import React, { useMemo, useState } from 'react';
 import { Check, Plus, Search, Users } from 'lucide-react';
 import { ListSkeleton } from '../components/Skeletons';
 import { SyncBadge } from '../components/SyncBadge';
-import { formatRupees, translations } from '../i18n/translations';
-import { ClassDoc, Language, StudentDoc, UserRole } from '../types';
+import { formatRupees, todayISO, translations } from '../i18n/translations';
+import { ChargeDoc, ClassDoc, Language, PaymentDoc, StudentDoc, UserRole } from '../types';
+import { formatDateDDMMYYYY } from '../utils/numberToWords';
+import { calendarDaysBetween } from '../utils/reportCalculations';
+
+type StatusFilter = 'all' | 'due' | 'paid' | 'advance';
+type SortOption = 'roll' | 'name' | 'dues_desc' | 'dues_asc' | 'last_payment';
 
 interface StudentsScreenProps {
   lang: Language;
   role: UserRole;
   classes: ClassDoc[];
   students: StudentDoc[];
+  charges: ChargeDoc[];
+  payments: PaymentDoc[];
   loading: boolean;
   selectedClassId: string;
   selectedStudentId?: string | null;
@@ -23,6 +30,7 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
   role,
   classes,
   students,
+  payments,
   loading,
   selectedClassId,
   selectedStudentId,
@@ -32,6 +40,9 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
 }) => {
   const t = translations[lang];
   const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [sortBy, setSortBy] = useState<SortOption>('roll');
+  const [noPayment30Days, setNoPayment30Days] = useState(false);
 
   const activeClasses = useMemo(() => classes.filter((c) => c.active), [classes]);
 
@@ -41,13 +52,41 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
     return m;
   }, [classes]);
 
+  const latestPaymentByStudent = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const p of payments) {
+      if (p.voided || !p.studentId || !p.paidOn) continue;
+      const prev = map.get(p.studentId);
+      if (!prev || p.paidOn > prev) {
+        map.set(p.studentId, p.paidOn);
+      }
+    }
+    return map;
+  }, [payments]);
+
+  const today = todayISO();
+
   const filteredStudents = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const compareRoll = (a: StudentDoc, b: StudentDoc) =>
+      a.roll.localeCompare(b.roll, undefined, { numeric: true }) || a.name.localeCompare(b.name);
+
     return students
       .filter((s) => {
         if (selectedClassId !== 'all' && s.classId !== selectedClassId) {
           return false;
         }
+        if (statusFilter === 'due' && !(s.balance > 0)) return false;
+        if (statusFilter === 'paid' && s.balance !== 0) return false;
+        if (statusFilter === 'advance' && !(s.balance < 0)) return false;
+
+        if (noPayment30Days) {
+          const lastPaidOn = latestPaymentByStudent.get(s.id);
+          if (lastPaidOn && calendarDaysBetween(lastPaidOn, today) <= 30) {
+            return false;
+          }
+        }
+
         if (!q) return true;
         return (
           s.name.toLowerCase().includes(q) ||
@@ -57,14 +96,59 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
         );
       })
       .sort((a, b) => {
-        const rollA = Number(a.roll);
-        const rollB = Number(b.roll);
-        if (Number.isFinite(rollA) && Number.isFinite(rollB) && rollA !== rollB) {
-          return rollA - rollB;
+        switch (sortBy) {
+          case 'name':
+            return a.name.localeCompare(b.name) || compareRoll(a, b);
+          case 'dues_desc':
+            return b.balance - a.balance || compareRoll(a, b);
+          case 'dues_asc':
+            return a.balance - b.balance || compareRoll(a, b);
+          case 'last_payment': {
+            const paidA = latestPaymentByStudent.get(a.id) || '';
+            const paidB = latestPaymentByStudent.get(b.id) || '';
+            if (!paidA && paidB) return -1;
+            if (paidA && !paidB) return 1;
+            if (paidA !== paidB) return paidA.localeCompare(paidB);
+            return compareRoll(a, b);
+          }
+          case 'roll':
+          default:
+            return compareRoll(a, b);
         }
-        return a.name.localeCompare(b.name);
       });
-  }, [students, selectedClassId, search]);
+  }, [
+    students,
+    selectedClassId,
+    statusFilter,
+    noPayment30Days,
+    search,
+    sortBy,
+    latestPaymentByStudent,
+    today,
+  ]);
+
+  const summary = useMemo(() => {
+    let studentsWithDues = 0;
+    let totalDues = 0;
+    for (const s of filteredStudents) {
+      if (s.balance > 0) {
+        studentsWithDues += 1;
+        totalDues += s.balance;
+      }
+    }
+    return {
+      totalStudents: filteredStudents.length,
+      studentsWithDues,
+      totalDues,
+    };
+  }, [filteredStudents]);
+
+  const statusChips: { key: StatusFilter; label: string }[] = [
+    { key: 'all', label: t.statusAll },
+    { key: 'due', label: t.statusDue },
+    { key: 'paid', label: t.statusPaid },
+    { key: 'advance', label: t.statusAdvance },
+  ];
 
   return (
     <div className="space-y-4 pb-20 lg:pb-6">
@@ -75,67 +159,165 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
       )}
 
       {/* Toolbar: stacked on mobile/tablet, unified toolbar on desktop */}
-      <div className="flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between lg:rounded-2xl lg:bg-white lg:p-3.5 lg:shadow-sm lg:border lg:border-slate-100">
-        <div className="w-full lg:max-w-xs">
-          <label
-            htmlFor="students-search"
-            className="block mb-1.5 text-[17px] font-semibold text-slate-800 md:sr-only"
-          >
-            {t.searchLabel}
-          </label>
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
-            <input
-              id="students-search"
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={t.searchPlaceholder}
-              className="w-full min-h-[52px] md:min-h-[48px] rounded-2xl border border-slate-200 bg-white pl-11 pr-4 py-2.5 text-[17px] md:text-base text-slate-900 placeholder:text-slate-400 shadow-sm lg:min-h-[44px] lg:rounded-xl lg:shadow-none focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
-            />
+      <div className="space-y-3 lg:rounded-2xl lg:bg-white lg:p-3.5 lg:shadow-sm lg:border lg:border-slate-100">
+        <div className="flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between">
+          <div className="w-full lg:max-w-xs">
+            <label
+              htmlFor="students-search"
+              className="block mb-1.5 text-[17px] font-semibold text-slate-800 md:sr-only"
+            >
+              {t.searchLabel}
+            </label>
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
+              <input
+                id="students-search"
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={t.searchPlaceholder}
+                className="w-full min-h-[52px] md:min-h-[48px] rounded-2xl border border-slate-200 bg-white pl-11 pr-4 py-2.5 text-[17px] md:text-base text-slate-900 placeholder:text-slate-400 shadow-sm lg:min-h-[44px] lg:rounded-xl lg:shadow-none focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
+              />
+            </div>
           </div>
-        </div>
 
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 lg:flex-1 lg:flex-wrap lg:overflow-visible lg:pb-0">
-          <button
-            type="button"
-            onClick={() => onSelectClassId('all')}
-            className={`min-h-[52px] md:min-h-[44px] shrink-0 rounded-xl px-4 py-2 text-[17px] md:text-base font-semibold transition whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-1 ${
-              selectedClassId === 'all'
-                ? 'bg-[#00C896] text-white shadow-sm'
-                : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
-            }`}
-          >
-            {t.allClasses}
-          </button>
-
-          {activeClasses.map((cls) => (
+          <div className="flex items-center gap-2 overflow-x-auto pb-1 lg:flex-1 lg:flex-wrap lg:overflow-visible lg:pb-0">
             <button
-              key={cls.id}
               type="button"
-              onClick={() => onSelectClassId(cls.id)}
+              onClick={() => onSelectClassId('all')}
               className={`min-h-[52px] md:min-h-[44px] shrink-0 rounded-xl px-4 py-2 text-[17px] md:text-base font-semibold transition whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-1 ${
-                selectedClassId === cls.id
+                selectedClassId === 'all'
                   ? 'bg-[#00C896] text-white shadow-sm'
                   : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
               }`}
             >
-              {cls.name}
+              {t.allClasses}
             </button>
-          ))}
+
+            {activeClasses.map((cls) => (
+              <button
+                key={cls.id}
+                type="button"
+                onClick={() => onSelectClassId(cls.id)}
+                className={`min-h-[52px] md:min-h-[44px] shrink-0 rounded-xl px-4 py-2 text-[17px] md:text-base font-semibold transition whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-1 ${
+                  selectedClassId === cls.id
+                    ? 'bg-[#00C896] text-white shadow-sm'
+                    : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                {cls.name}
+              </button>
+            ))}
+          </div>
+
+          {role === 'admin' && activeClasses.length > 0 && (
+            <button
+              type="button"
+              onClick={onAddStudent}
+              className="hidden lg:inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl bg-[#00C896] px-4 py-2 text-base font-bold text-white shadow-sm hover:bg-[#00b386] active:scale-[0.98] transition whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2"
+            >
+              <Plus className="h-5 w-5" />
+              <span>{t.addStudent}</span>
+            </button>
+          )}
         </div>
 
-        {role === 'admin' && activeClasses.length > 0 && (
-          <button
-            type="button"
-            onClick={onAddStudent}
-            className="hidden lg:inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl bg-[#00C896] px-4 py-2 text-base font-bold text-white shadow-sm hover:bg-[#00b386] active:scale-[0.98] transition whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2"
-          >
-            <Plus className="h-5 w-5" />
-            <span>{t.addStudent}</span>
-          </button>
-        )}
+        {/* Status filter chips, 30-day toggle, and Sort dropdown */}
+        <div className="flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between lg:border-t lg:border-slate-100 lg:pt-3">
+          <div className="flex items-center gap-2 overflow-x-auto pb-1 lg:flex-wrap lg:overflow-visible lg:pb-0">
+            {statusChips.map((chip) => {
+              const active = statusFilter === chip.key;
+              return (
+                <button
+                  key={chip.key}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setStatusFilter(chip.key)}
+                  className={`min-h-[52px] md:min-h-[40px] shrink-0 rounded-xl px-4 py-2 md:py-1.5 text-[17px] md:text-sm font-semibold transition whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-1 ${
+                    active
+                      ? 'bg-[#00C896] text-white shadow-sm'
+                      : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              );
+            })}
+
+            <button
+              type="button"
+              aria-pressed={noPayment30Days}
+              onClick={() => setNoPayment30Days((prev) => !prev)}
+              className={`min-h-[52px] md:min-h-[40px] shrink-0 rounded-xl px-4 py-2 md:py-1.5 text-[16px] md:text-sm font-semibold transition whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-1 ${
+                noPayment30Days
+                  ? 'bg-amber-100 text-amber-900 border border-amber-300 shadow-sm'
+                  : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              {t.noPaymentLast30Days}
+            </button>
+          </div>
+
+          <div className="flex flex-col md:flex-row md:items-center gap-1.5 md:gap-2 shrink-0">
+            <label
+              htmlFor="students-sort"
+              className="text-[17px] md:text-sm font-semibold text-slate-700 whitespace-nowrap"
+            >
+              {t.sortLabel}
+            </label>
+            <select
+              id="students-sort"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as SortOption)}
+              className="min-h-[52px] md:min-h-[40px] w-full md:w-auto rounded-xl border border-slate-200 bg-white px-3.5 py-2 md:py-1.5 text-[17px] md:text-sm font-semibold text-slate-800 shadow-sm lg:shadow-none focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
+            >
+              <option value="roll">{t.sortRoll}</option>
+              <option value="name">{t.sortNameAsc}</option>
+              <option value="dues_desc">{t.sortDuesHighLow}</option>
+              <option value="dues_asc">{t.sortDuesLowHigh}</option>
+              <option value="last_payment">{t.sortLastPaymentOldest}</option>
+            </select>
+          </div>
+        </div>
       </div>
+
+      {/* Summary Bar */}
+      {!loading && (
+        <div className="grid grid-cols-3 gap-2 md:gap-3 rounded-2xl bg-white p-3.5 md:p-4 shadow-sm border border-slate-100">
+          <div className="min-w-0">
+            <p className="text-[14px] md:text-xs font-medium text-slate-500 truncate">
+              {t.summaryTotalStudents}
+            </p>
+            <p className="mt-0.5 text-[20px] md:text-xl font-bold text-slate-900 tabular-nums">
+              {summary.totalStudents}
+            </p>
+          </div>
+          <div className="min-w-0 border-l border-slate-100 pl-3">
+            <p className="text-[14px] md:text-xs font-medium text-slate-500 truncate">
+              {t.summaryStudentsWithDues}
+            </p>
+            <p
+              className={`mt-0.5 text-[20px] md:text-xl font-bold tabular-nums ${
+                summary.studentsWithDues > 0 ? 'text-red-600' : 'text-slate-900'
+              }`}
+            >
+              {summary.studentsWithDues}
+            </p>
+          </div>
+          <div className="min-w-0 border-l border-slate-100 pl-3">
+            <p className="text-[14px] md:text-xs font-medium text-slate-500 truncate">
+              {t.summaryTotalDues}
+            </p>
+            <p
+              className={`mt-0.5 text-[20px] md:text-xl font-bold tabular-nums ${
+                summary.totalDues > 0 ? 'text-red-600' : 'text-slate-900'
+              }`}
+            >
+              {formatRupees(summary.totalDues)}
+            </p>
+          </div>
+        </div>
+      )}
 
       {loading ? (
         <ListSkeleton />
@@ -155,6 +337,7 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
               const cls = classMap.get(student.classId);
               const isDue = student.balance > 0;
               const isAdvance = student.balance < 0;
+              const lastPaidOn = latestPaymentByStudent.get(student.id);
 
               return (
                 <button
@@ -180,6 +363,9 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
                           <span>{cls.name}</span>
                         </>
                       ) : null}
+                    </p>
+                    <p className="mt-0.5 text-[14px] md:text-sm text-slate-500 tabular-nums">
+                      {t.lastPaymentColumn}: {lastPaidOn ? formatDateDDMMYYYY(lastPaidOn) : '—'}
                     </p>
                   </div>
 
@@ -238,6 +424,9 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
                     <th scope="col" className="px-4 py-3.5 whitespace-nowrap">
                       {t.classLabel}
                     </th>
+                    <th scope="col" className="px-4 py-3.5 whitespace-nowrap">
+                      {t.lastPaymentColumn}
+                    </th>
                     <th scope="col" className="px-4 py-3.5 text-right whitespace-nowrap">
                       {t.duesLabel}
                     </th>
@@ -255,6 +444,7 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
                     const isDue = student.balance > 0;
                     const isAdvance = student.balance < 0;
                     const isSelected = selectedStudentId === student.id;
+                    const lastPaidOn = latestPaymentByStudent.get(student.id);
 
                     return (
                       <tr
@@ -288,6 +478,9 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
                         </td>
                         <td className="px-4 py-3 text-slate-700 whitespace-nowrap">
                           {cls?.name || '-'}
+                        </td>
+                        <td className="px-4 py-3 text-slate-700 tabular-nums whitespace-nowrap">
+                          {lastPaidOn ? formatDateDDMMYYYY(lastPaidOn) : '—'}
                         </td>
                         <td
                           className={`px-4 py-3 text-right font-bold tabular-nums whitespace-nowrap ${

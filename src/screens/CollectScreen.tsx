@@ -10,6 +10,8 @@ import {
   Users,
 } from 'lucide-react';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { LockedMonthBadge } from '../components/LockedMonthBadge';
+import { LockedMonthOverrideDialog } from '../components/LockedMonthOverrideDialog';
 import { ListSkeleton } from '../components/Skeletons';
 import { SyncBadge } from '../components/SyncBadge';
 import { createPayment, getCreatedAtMillis } from '../data/ops';
@@ -25,6 +27,7 @@ import {
   UserRole,
 } from '../types';
 import { formatDateDDMMYYYY, getPaymentMethodLabel } from '../utils/numberToWords';
+import { isMonthLocked } from '../utils/reportCalculations';
 
 interface CollectScreenProps {
   lang: Language;
@@ -93,6 +96,7 @@ export const CollectScreen: React.FC<CollectScreenProps> = ({
 
   const [confirmStep, setConfirmStep] = useState<null | 'lockedMonth' | 'overpayment'>(null);
   const [lockedOverrideApproved, setLockedOverrideApproved] = useState(false);
+  const [lockedOverrideReason, setLockedOverrideReason] = useState('');
   const appliedPreselectRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -173,7 +177,7 @@ export const CollectScreen: React.FC<CollectScreenProps> = ({
     return n;
   };
 
-  const executeSave = async (allowLockedOverride: boolean) => {
+  const executeSave = async (allowLockedOverride: boolean, overrideReason?: string) => {
     if (!selectedStudent || saving) return;
     const parsedAmount = parseValidIntegerRupees();
     if (parsedAmount === null) {
@@ -194,11 +198,13 @@ export const CollectScreen: React.FC<CollectScreenProps> = ({
         role,
         lockedUntilMonth,
         allowLockedMonthOverride: allowLockedOverride,
+        lockedMonthOverrideReason: overrideReason ?? lockedOverrideReason,
       });
       setAmountInput('');
       setNote('');
       setPaidOn(todayISO());
       setLockedOverrideApproved(false);
+      setLockedOverrideReason('');
       onPaymentCreated(created);
     } catch (err) {
       setError(getFriendlyErrorMessage(err, lang));
@@ -260,6 +266,7 @@ export const CollectScreen: React.FC<CollectScreenProps> = ({
     setPaidOn(todayISO());
     setError(null);
     setLockedOverrideApproved(false);
+    setLockedOverrideReason('');
   };
 
   const handleChangeStudent = () => {
@@ -268,6 +275,7 @@ export const CollectScreen: React.FC<CollectScreenProps> = ({
     setNote('');
     setError(null);
     setLockedOverrideApproved(false);
+    setLockedOverrideReason('');
     onClearPreselected?.();
   };
 
@@ -513,12 +521,15 @@ export const CollectScreen: React.FC<CollectScreenProps> = ({
             </div>
 
             <div>
-              <label
-                htmlFor="collect-date"
-                className="block text-[17px] md:text-base font-semibold text-slate-800"
-              >
-                {t.paymentDateLabel} *
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="collect-date"
+                  className="block text-[17px] md:text-base font-semibold text-slate-800"
+                >
+                  {t.paymentDateLabel} *
+                </label>
+                {isMonthLocked(paidOn, lockedUntilMonth) && <LockedMonthBadge lang={lang} />}
+              </div>
               <div className="relative mt-1.5">
                 <Calendar className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
                 <input
@@ -528,6 +539,7 @@ export const CollectScreen: React.FC<CollectScreenProps> = ({
                   onChange={(e) => {
                     setPaidOn(e.target.value);
                     setLockedOverrideApproved(false);
+                    setLockedOverrideReason('');
                   }}
                   className="min-h-[52px] md:min-h-[48px] w-full rounded-xl border border-slate-200 bg-white pl-11 pr-4 py-2.5 text-[17px] md:text-base text-slate-900 tabular-nums focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/30"
                 />
@@ -742,22 +754,22 @@ export const CollectScreen: React.FC<CollectScreenProps> = ({
         )}
       </section>
 
-      {/* Locked-month admin override dialog */}
-      <ConfirmDialog
+      {/* Locked-month admin override dialog with mandatory reason */}
+      <LockedMonthOverrideDialog
         open={confirmStep === 'lockedMonth'}
-        title={t.lockedMonthOverrideTitle}
+        lang={lang}
+        lockedUntilMonth={lockedUntilMonth}
         description={t.lockedMonthOverrideDesc.replace('{month}', lockedUntilMonth)}
-        confirmLabel={t.confirmButton}
-        cancelLabel={t.cancelButton}
-        destructive
-        onConfirm={() => {
+        loading={saving}
+        onConfirm={(overrideReasonText) => {
           setConfirmStep(null);
           setLockedOverrideApproved(true);
+          setLockedOverrideReason(overrideReasonText);
           const parsedAmount = parseValidIntegerRupees();
           if (selectedStudent && parsedAmount !== null && parsedAmount > selectedStudent.balance) {
             setConfirmStep('overpayment');
           } else {
-            void executeSave(true);
+            void executeSave(true, overrideReasonText);
           }
         }}
         onCancel={() => setConfirmStep(null)}
@@ -772,7 +784,7 @@ export const CollectScreen: React.FC<CollectScreenProps> = ({
         cancelLabel={t.cancelButton}
         onConfirm={() => {
           setConfirmStep(null);
-          void executeSave(lockedOverrideApproved);
+          void executeSave(lockedOverrideApproved, lockedOverrideReason);
         }}
         onCancel={() => setConfirmStep(null)}
       />

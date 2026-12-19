@@ -12,8 +12,10 @@ import { formatDateDDMMYYYY } from '../../utils/numberToWords';
 import {
   StudentPeriodStatement,
   computeStudentPeriodStatement,
+  isMonthLocked,
   shiftMonthISO,
 } from '../../utils/reportCalculations';
+import { LockedMonthBadge } from '../LockedMonthBadge';
 import { CustomWhatsAppSharePayload } from '../WhatsAppShareModal';
 
 interface StatementReportViewProps {
@@ -117,7 +119,12 @@ const PrintableStatementSheet: React.FC<{
               {statement.entries.map((entry) => (
                 <tr key={`${entry.kind}:${entry.id}`}>
                   <td className="py-2 px-2 tabular-nums whitespace-nowrap text-slate-700">
-                    {formatDateDDMMYYYY(entry.date)}
+                    <span className="inline-flex items-center gap-1.5">
+                      <span>{formatDateDDMMYYYY(entry.date)}</span>
+                      {!isPrintPage && isMonthLocked(entry.date, appConfig?.lockedUntilMonth) && (
+                        <LockedMonthBadge lang={lang} />
+                      )}
+                    </span>
                   </td>
                   <td className="py-2 px-2 text-black">{entry.description}</td>
                   <td className="py-2 px-2 text-right tabular-nums text-red-700">
@@ -375,12 +382,17 @@ export const StatementReportView: React.FC<StatementReportViewProps> = ({
             )}
 
             <div>
-              <label
-                htmlFor="st-from"
-                className="block text-[17px] md:text-base font-semibold text-slate-800"
-              >
-                {t.fromMonthLabel}
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="st-from"
+                  className="block text-[17px] md:text-base font-semibold text-slate-800"
+                >
+                  {t.fromMonthLabel}
+                </label>
+                {isMonthLocked(fromMonth, appConfig?.lockedUntilMonth) && (
+                  <LockedMonthBadge lang={lang} />
+                )}
+              </div>
               <input
                 id="st-from"
                 type="month"
@@ -391,12 +403,17 @@ export const StatementReportView: React.FC<StatementReportViewProps> = ({
             </div>
 
             <div>
-              <label
-                htmlFor="st-to"
-                className="block text-[17px] md:text-base font-semibold text-slate-800"
-              >
-                {t.toMonthLabel}
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="st-to"
+                  className="block text-[17px] md:text-base font-semibold text-slate-800"
+                >
+                  {t.toMonthLabel}
+                </label>
+                {isMonthLocked(toMonth, appConfig?.lockedUntilMonth) && (
+                  <LockedMonthBadge lang={lang} />
+                )}
+              </div>
               <input
                 id="st-to"
                 type="month"
@@ -497,9 +514,14 @@ export const StatementReportView: React.FC<StatementReportViewProps> = ({
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
-                          <p className="text-[17px] font-semibold text-slate-900 break-words">
-                            {entry.description}
-                          </p>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="text-[17px] font-semibold text-slate-900 break-words">
+                              {entry.description}
+                            </p>
+                            {isMonthLocked(entry.date, appConfig?.lockedUntilMonth) && (
+                              <LockedMonthBadge lang={lang} />
+                            )}
+                          </div>
                           <p className="text-[15px] text-slate-500 tabular-nums">
                             {formatDateDDMMYYYY(entry.date)}
                           </p>

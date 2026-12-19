@@ -6,8 +6,10 @@ import {
   DatabaseBackup,
   Eye,
   EyeOff,
+  FileCheck2,
   Globe,
   GraduationCap,
+  Lock,
   LogOut,
   MessageSquareText,
   Pencil,
@@ -21,10 +23,12 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { AuditLogView } from '../components/AuditLogView';
 import { ClearOfflineDataPage } from '../components/ClearOfflineDataPage';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { DataToolsSection, DataToolsSubView } from '../components/datatools/DataToolsSection';
 import { MessageTemplatesCard } from '../components/MessageTemplatesCard';
+import { MonthLockCard } from '../components/MonthLockCard';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 import { RecalculateBalancesCard } from '../components/RecalculateBalancesCard';
 import { SyncBadge } from '../components/SyncBadge';
@@ -53,12 +57,14 @@ import {
   UserDoc,
 } from '../types';
 
-type SettingsSection =
+export type SettingsSection =
   | 'institute'
   | 'classes'
   | 'teachers'
   | 'users'
   | 'templates'
+  | 'monthLock'
+  | 'auditLog'
   | 'dataTools'
   | 'language'
   | 'advanced';
@@ -79,6 +85,10 @@ interface SettingsScreenProps {
   lastSyncedAt: string | null;
   requestedDataTool?: DataToolsSubView | null;
   onClearRequestedDataTool?: () => void;
+  requestedSettingsSection?: SettingsSection | null;
+  onClearRequestedSettingsSection?: () => void;
+  onOpenStudent: (studentId: string) => void;
+  onOpenReceipt: (payment: PaymentDoc) => void;
   onSyncNow: () => Promise<void>;
   onClearData: () => Promise<void>;
   onLogout: () => Promise<void>;
@@ -100,6 +110,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   lastSyncedAt,
   requestedDataTool,
   onClearRequestedDataTool,
+  requestedSettingsSection,
+  onClearRequestedSettingsSection,
+  onOpenStudent,
+  onOpenReceipt,
   onSyncNow,
   onClearData,
   onLogout,
@@ -109,14 +123,33 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const isOnline = useOnlineStatus();
 
   const [desktopSection, setDesktopSection] = useState<SettingsSection>(
-    isAdmin ? (requestedDataTool ? 'dataTools' : 'institute') : 'language'
+    isAdmin
+      ? requestedSettingsSection
+        ? requestedSettingsSection
+        : requestedDataTool
+        ? 'dataTools'
+        : 'institute'
+      : 'language'
   );
+  const [settingsToast, setSettingsToast] = useState<string | null>(null);
 
   useEffect(() => {
     if (isAdmin && requestedDataTool) {
       setDesktopSection('dataTools');
     }
   }, [isAdmin, requestedDataTool]);
+
+  useEffect(() => {
+    if (isAdmin && requestedSettingsSection) {
+      setDesktopSection(requestedSettingsSection);
+      onClearRequestedSettingsSection?.();
+      if (requestedSettingsSection === 'monthLock') {
+        window.setTimeout(() => {
+          document.getElementById('settings-month-lock')?.scrollIntoView({ behavior: 'smooth' });
+        }, 60);
+      }
+    }
+  }, [isAdmin, requestedSettingsSection, onClearRequestedSettingsSection]);
 
   // Institute profile
   const [instName, setInstName] = useState(appConfig?.instituteName || '');
@@ -465,6 +498,16 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           icon: <MessageSquareText className="h-5 w-5 shrink-0" />,
         },
         {
+          key: 'monthLock',
+          label: t.monthLockTitle,
+          icon: <Lock className="h-5 w-5 shrink-0" />,
+        },
+        {
+          key: 'auditLog',
+          label: t.auditLogTitle,
+          icon: <FileCheck2 className="h-5 w-5 shrink-0" />,
+        },
+        {
           key: 'dataTools',
           label: t.dataToolsTitle,
           icon: <DatabaseBackup className="h-5 w-5 shrink-0" />,
@@ -496,6 +539,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[17px] md:text-base font-medium text-red-700"
         >
           {error}
+        </div>
+      )}
+      {settingsToast && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[16px] md:text-sm font-semibold text-emerald-800">
+          {settingsToast}
         </div>
       )}
 
@@ -891,6 +939,38 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               classes={classes}
               users={users}
               visibilityClassName={desktopSection === 'templates' ? 'block' : 'block lg:hidden'}
+            />
+          )}
+
+          {/* Month Lock (Admin only) */}
+          {isAdmin && (
+            <div id="settings-month-lock">
+              <MonthLockCard
+                lang={lang}
+                role={currentUser.role}
+                byUid={currentUser.id}
+                isOnline={isOnline}
+                appConfig={appConfig}
+                onSavedToast={(msg) => {
+                  setSettingsToast(msg);
+                  window.setTimeout(() => setSettingsToast(null), 3500);
+                }}
+                visibilityClassName={desktopSection === 'monthLock' ? 'block' : 'block lg:hidden'}
+              />
+            </div>
+          )}
+
+          {/* Audit Log (Admin only) */}
+          {isAdmin && (
+            <AuditLogView
+              lang={lang}
+              users={users}
+              students={students}
+              payments={payments}
+              charges={charges}
+              onOpenStudent={onOpenStudent}
+              onOpenReceipt={onOpenReceipt}
+              visibilityClassName={desktopSection === 'auditLog' ? 'block' : 'block lg:hidden'}
             />
           )}
 

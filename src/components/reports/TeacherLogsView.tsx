@@ -1,10 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Ban, Printer, X } from 'lucide-react';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { LockedMonthBadge } from '../LockedMonthBadge';
+import { LockedMonthOverrideDialog } from '../LockedMonthOverrideDialog';
 import { SyncBadge } from '../SyncBadge';
 import { TeacherDiaryPrintPortal } from './TeacherDiaryPrintPortal';
 import { voidClassLog } from '../../data/ops';
 import { getFriendlyErrorMessage, todayISO, translations } from '../../i18n/translations';
+import { isMonthLocked } from '../../utils/reportCalculations';
 import {
   AppConfigDoc,
   ClassDoc,
@@ -69,8 +72,11 @@ export const TeacherLogsView: React.FC<TeacherLogsViewProps> = ({
   const [voidTarget, setVoidTarget] = useState<ClassLogDoc | null>(null);
   const [voidReason, setVoidReason] = useState('');
   const [voidConfirmOpen, setVoidConfirmOpen] = useState(false);
+  const [voidLockOverrideOpen, setVoidLockOverrideOpen] = useState(false);
   const [voiding, setVoiding] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const lockedUntilMonth = appConfig?.lockedUntilMonth?.trim() || '';
 
   const classMap = useMemo(() => {
     const map = new Map<string, ClassDoc>();
@@ -208,7 +214,7 @@ export const TeacherLogsView: React.FC<TeacherLogsViewProps> = ({
     setVoidConfirmOpen(true);
   };
 
-  const handleConfirmVoid = async () => {
+  const executeVoid = async (overrideReason?: string) => {
     if (!voidTarget || voiding) return;
     setVoiding(true);
     setError(null);
@@ -220,16 +226,31 @@ export const TeacherLogsView: React.FC<TeacherLogsViewProps> = ({
         className: classMap.get(voidTarget.classId)?.name || '',
         byUid: uid,
         role,
+        lockedUntilMonth,
+        allowLockedMonthOverride: Boolean(overrideReason),
+        lockedMonthOverrideReason: overrideReason,
       });
       setVoidConfirmOpen(false);
+      setVoidLockOverrideOpen(false);
       setVoidTarget(null);
       setVoidReason('');
     } catch (err) {
       setError(getFriendlyErrorMessage(err, lang));
       setVoidConfirmOpen(false);
+      setVoidLockOverrideOpen(false);
     } finally {
       setVoiding(false);
     }
+  };
+
+  const handleConfirmVoid = () => {
+    if (!voidTarget) return;
+    if (isMonthLocked(voidTarget.date, lockedUntilMonth)) {
+      setVoidConfirmOpen(false);
+      setVoidLockOverrideOpen(true);
+      return;
+    }
+    void executeVoid();
   };
 
   return (
@@ -279,12 +300,15 @@ export const TeacherLogsView: React.FC<TeacherLogsViewProps> = ({
             }`}
           >
             <div>
-              <label
-                htmlFor="logs-month"
-                className="block text-[17px] md:text-base font-semibold text-slate-800"
-              >
-                {t.selectMonthLabel}
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="logs-month"
+                  className="block text-[17px] md:text-base font-semibold text-slate-800"
+                >
+                  {t.selectMonthLabel}
+                </label>
+                {isMonthLocked(month, lockedUntilMonth) && <LockedMonthBadge lang={lang} />}
+              </div>
               <input
                 id="logs-month"
                 type="month"
@@ -423,6 +447,9 @@ export const TeacherLogsView: React.FC<TeacherLogsViewProps> = ({
                               {formatDateDDMMYYYY(log.date)}
                             </span>
                             <SyncBadge hasPendingWrites={log.hasPendingWrites} lang={lang} />
+                            {isMonthLocked(log.date, lockedUntilMonth) && (
+                              <LockedMonthBadge lang={lang} />
+                            )}
                           </div>
                         </td>
                         <td
@@ -508,6 +535,9 @@ export const TeacherLogsView: React.FC<TeacherLogsViewProps> = ({
                             {formatDateDDMMYYYY(log.date)}
                           </span>
                           <SyncBadge hasPendingWrites={log.hasPendingWrites} lang={lang} />
+                          {isMonthLocked(log.date, lockedUntilMonth) && (
+                            <LockedMonthBadge lang={lang} />
+                          )}
                         </div>
                         <p
                           className={`mt-0.5 text-[16px] font-semibold ${
@@ -652,8 +682,24 @@ export const TeacherLogsView: React.FC<TeacherLogsViewProps> = ({
         cancelLabel={t.cancelButton}
         destructive
         loading={voiding}
-        onConfirm={() => void handleConfirmVoid()}
+        onConfirm={handleConfirmVoid}
         onCancel={() => setVoidConfirmOpen(false)}
+      />
+
+      <LockedMonthOverrideDialog
+        open={voidLockOverrideOpen}
+        lang={lang}
+        lockedUntilMonth={lockedUntilMonth}
+        description={
+          voidTarget
+            ? t.voidClassLogDesc
+                .replace('{id}', voidTarget.id)
+                .replace('{date}', formatDateDDMMYYYY(voidTarget.date))
+            : ''
+        }
+        loading={voiding}
+        onConfirm={(overrideReason) => void executeVoid(overrideReason)}
+        onCancel={() => setVoidLockOverrideOpen(false)}
       />
 
       <TeacherDiaryPrintPortal

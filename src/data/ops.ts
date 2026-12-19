@@ -11,6 +11,7 @@ import {
 } from 'firebase/auth';
 import {
   DocumentSnapshot,
+  QueryDocumentSnapshot,
   Timestamp,
   Unsubscribe,
   clearIndexedDbPersistence,
@@ -23,9 +24,12 @@ import {
   getDocsFromCache,
   getDocsFromServer,
   increment,
+  limit,
   onSnapshot,
+  orderBy,
   query,
   serverTimestamp,
+  startAfter,
   terminate,
   where,
   writeBatch,
@@ -35,6 +39,7 @@ import { firebaseConfig } from '../firebaseConfig';
 import {
   APP_VERSION,
   AppConfigDoc,
+  AuditLogDoc,
   BackupFilePayload,
   BackupRecord,
   ChargeDoc,
@@ -286,6 +291,99 @@ export function generateClassLogId(dateStrOrDate: string | Date = new Date()): s
     suffix += chars[bytes[i] % chars.length];
   }
   return `L-${yy}${mm}${dd}-${suffix}`;
+}
+
+export function generateDiscountId(dateStrOrDate: string | Date = new Date()): string {
+  let yy = '';
+  let mm = '';
+  let dd = '';
+  if (typeof dateStrOrDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateStrOrDate)) {
+    yy = dateStrOrDate.slice(2, 4);
+    mm = dateStrOrDate.slice(5, 7);
+    dd = dateStrOrDate.slice(8, 10);
+  } else {
+    const d = dateStrOrDate instanceof Date ? dateStrOrDate : new Date();
+    yy = String(d.getFullYear()).slice(-2);
+    mm = String(d.getMonth() + 1).padStart(2, '0');
+    dd = String(d.getDate()).padStart(2, '0');
+  }
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  const bytes = new Uint8Array(4);
+  crypto.getRandomValues(bytes);
+  let suffix = '';
+  for (let i = 0; i < 4; i++) {
+    suffix += chars[bytes[i] % chars.length];
+  }
+  return `D-${yy}${mm}${dd}-${suffix}`;
+}
+
+export interface AssertMonthOpenOptions {
+  role: UserRole;
+  lockedUntilMonth?: string | null;
+  allowAdminOverride?: boolean;
+  overrideReason?: string;
+}
+
+export interface AssertMonthOpenResult {
+  month: string;
+  isLocked: boolean;
+  overriddenByAdmin: boolean;
+  overrideReason: string;
+}
+
+export function assertMonthOpen(
+  dateOrMonth: string,
+  options: AssertMonthOpenOptions
+): AssertMonthOpenResult {
+  const month = (dateOrMonth || '').trim().slice(0, 7);
+  const lockedUntil = (options.lockedUntilMonth || '').trim();
+  const locked = Boolean(
+    lockedUntil &&
+      /^\d{4}-\d{2}$/.test(lockedUntil) &&
+      /^\d{4}-\d{2}$/.test(month) &&
+      month <= lockedUntil
+  );
+
+  if (!locked) {
+    return {
+      month,
+      isLocked: false,
+      overriddenByAdmin: false,
+      overrideReason: '',
+    };
+  }
+
+  if (options.role !== 'admin' || !options.allowAdminOverride) {
+    throw new Error(`MONTH_LOCKED:${lockedUntil}`);
+  }
+
+  const reason = (options.overrideReason || '').trim();
+  if (!reason) {
+    throw new Error('MONTH_LOCK_REASON_REQUIRED');
+  }
+
+  return {
+    month,
+    isLocked: true,
+    overriddenByAdmin: true,
+    overrideReason: reason,
+  };
+}
+
+function toISODateFromTimestampLocal(ts: unknown, fallback: string): string {
+  if (!ts) return fallback;
+  let date: Date | null = null;
+  if (ts instanceof Date) date = ts;
+  else if (typeof ts === 'object') {
+    const obj = ts as { toDate?: () => Date; seconds?: number };
+    if (typeof obj.toDate === 'function') date = obj.toDate();
+    else if (typeof obj.seconds === 'number') date = new Date(obj.seconds * 1000);
+  }
+  if (!date || Number.isNaN(date.getTime())) return fallback;
+  const yyyy = date.getFullYear();
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  const dd = String(date.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
 }
 
 function toIntMoney(value: number | string): number {
@@ -725,6 +823,127 @@ export async function saveMessageTemplates(input: {
 
   commitBatchNonBlocking(batch, 'saveMessageTemplates');
   await Promise.resolve();
+}
+
+export async function updateMonthLock(input: {
+  newLockedUntilMonth: string; // "" to unlock all, or "YYYY-MM"
+  currentConfig?: AppConfigDoc | null;
+  unlockConfirmText?: string;
+  unlockReason?: string;
+  byUid: string;
+  role: UserRole;
+}): Promise<void> {
+  assertWritesAllowed();
+  assertOnline();
+  if (input.role !== 'admin') {
+    throw Object.assign(new Error('PERMISSION_DENIED'), { code: 'permission-denied' });
+  }
+
+  const nextLocked = input.newLockedUntilMonth.trim();
+  if (nextLocked && !/^\d{4}-\d{2}$/.test(nextLocked)) {
+    throw new Error('INVALID_MONTH');
+  }
+
+  const currentMonth = todayISO().slice(0, 7);
+  if (nextLocked && nextLocked >= currentMonth) {
+    throw new Error('LOCK_FUTURE_MONTH');
+  }
+
+  const currentLocked = (input.currentConfig?.lockedUntilMonth || '').trim();
+  const isLoweringOrUnlocking = Boolean(
+    currentLocked && (!nextLocked || nextLocked < currentLocked)
+  );
+
+  let reason = '';
+  if (isLoweringOrUnlocking) {
+    if ((input.unlockConfirmText || '').trim() !== 'UNLOCK') {
+      throw new Error('UNLOCK_CONFIRM_REQUIRED');
+    }
+    reason = (input.unlockReason || '').trim();
+    if (!reason) {
+      throw new Error('UNLOCK_REASON_REQUIRED');
+    }
+  }
+
+  const { db } = getFirebaseServices();
+  const batch = writeBatch(db);
+  batch.set(
+    doc(db, 'settings', 'appConfig'),
+    {
+      lockedUntilMonth: nextLocked,
+      minVersion: input.currentConfig?.minVersion ?? APP_VERSION,
+      schemaVersion: SCHEMA_VERSION,
+    },
+    { merge: true }
+  );
+
+  addAuditLogToBatch(batch, {
+    action: isLoweringOrUnlocking ? 'unlock' : 'lock',
+    entity: 'settings',
+    entityId: 'appConfig',
+    summary: isLoweringOrUnlocking
+      ? `Month lock changed from ${currentLocked} to ${nextLocked || 'None'} (${reason})`
+      : `Locked months up to ${nextLocked}`,
+    by: input.byUid,
+  });
+
+  await batch.commit();
+}
+
+// ---------------- AUDIT LOGS (READ-ONLY) ----------------
+
+function mapAuditLogDoc(
+  id: string,
+  data: Record<string, unknown>,
+  hasPendingWrites: boolean
+): AuditLogDoc {
+  return {
+    id,
+    action: String(data.action ?? ''),
+    entity: String(data.entity ?? ''),
+    entityId: String(data.entityId ?? ''),
+    summary: String(data.summary ?? ''),
+    by: String(data.by ?? ''),
+    at: data.at,
+    schemaVersion: Number(data.schemaVersion ?? SCHEMA_VERSION),
+    hasPendingWrites,
+  };
+}
+
+export interface AuditLogPageResult {
+  items: AuditLogDoc[];
+  lastDoc: QueryDocumentSnapshot | null;
+  hasMore: boolean;
+}
+
+export async function fetchAuditLogsPage(input?: {
+  limitCount?: number;
+  cursorDoc?: QueryDocumentSnapshot | null;
+}): Promise<AuditLogPageResult> {
+  const { db } = getFirebaseServices();
+  const pageSize = Math.max(1, Math.min(200, input?.limitCount ?? 100));
+
+  const q = input?.cursorDoc
+    ? query(
+        collection(db, 'auditLogs'),
+        orderBy('at', 'desc'),
+        startAfter(input.cursorDoc),
+        limit(pageSize)
+      )
+    : query(collection(db, 'auditLogs'), orderBy('at', 'desc'), limit(pageSize));
+
+  const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
+  const snap = isOffline
+    ? await getDocsFromCache(q)
+    : await getDocs(q).catch(() => getDocsFromCache(q));
+
+  const items = snap.docs.map((d) => mapAuditLogDoc(d.id, d.data(), d.metadata.hasPendingWrites));
+  const lastDoc = snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null;
+  return {
+    items,
+    lastDoc,
+    hasMore: snap.docs.length >= pageSize,
+  };
 }
 
 // ---------------- CLASSES ----------------
@@ -1197,6 +1416,7 @@ export async function createPayment(input: {
   role: UserRole;
   lockedUntilMonth?: string;
   allowLockedMonthOverride?: boolean;
+  lockedMonthOverrideReason?: string;
 }): Promise<PaymentDoc> {
   assertWritesAllowed();
 
@@ -1204,16 +1424,12 @@ export async function createPayment(input: {
     throw new Error('INVALID_AMOUNT');
   }
 
-  const paidOnMonth = input.paidOn.slice(0, 7);
-  if (
-    input.lockedUntilMonth &&
-    /^\d{4}-\d{2}$/.test(input.lockedUntilMonth) &&
-    paidOnMonth <= input.lockedUntilMonth
-  ) {
-    if (input.role !== 'admin' || !input.allowLockedMonthOverride) {
-      throw new Error(`MONTH_LOCKED:${input.lockedUntilMonth}`);
-    }
-  }
+  const lockCheck = assertMonthOpen(input.paidOn, {
+    role: input.role,
+    lockedUntilMonth: input.lockedUntilMonth,
+    allowAdminOverride: input.allowLockedMonthOverride,
+    overrideReason: input.lockedMonthOverrideReason,
+  });
 
   const { db } = getFirebaseServices();
   const receiptId = generateReceiptId(input.paidOn);
@@ -1244,11 +1460,14 @@ export async function createPayment(input: {
     totalDues: increment(-amount),
   });
 
+  const lockSuffix = lockCheck.overriddenByAdmin
+    ? ` [Locked month override: ${lockCheck.overrideReason}]`
+    : '';
   addAuditLogToBatch(batch, {
     action: 'create',
     entity: 'payment',
     entityId: receiptId,
-    summary: `Collected ₹${amount} (${input.method}) from ${input.student.name} on ${input.paidOn}`,
+    summary: `Collected ₹${amount} (${input.method}) from ${input.student.name} on ${input.paidOn}${lockSuffix}`,
     by: input.byUid,
   });
 
@@ -1278,6 +1497,9 @@ export async function voidPayment(input: {
   studentName?: string;
   byUid: string;
   role: UserRole;
+  lockedUntilMonth?: string;
+  allowLockedMonthOverride?: boolean;
+  lockedMonthOverrideReason?: string;
 }): Promise<void> {
   assertWritesAllowed();
 
@@ -1291,6 +1513,15 @@ export async function voidPayment(input: {
   if (!reason) {
     throw new Error('VOID_REASON_REQUIRED');
   }
+
+  const originalDate =
+    input.payment.paidOn || toISODateFromTimestampLocal(input.payment.createdAt, todayISO());
+  const lockCheck = assertMonthOpen(originalDate, {
+    role: input.role,
+    lockedUntilMonth: input.lockedUntilMonth,
+    allowAdminOverride: input.allowLockedMonthOverride,
+    overrideReason: input.lockedMonthOverrideReason,
+  });
 
   const { db } = getFirebaseServices();
   const amount = toIntMoney(input.payment.amount);
@@ -1309,16 +1540,114 @@ export async function voidPayment(input: {
     totalDues: increment(amount),
   });
 
+  const lockSuffix = lockCheck.overriddenByAdmin
+    ? ` [Locked month override: ${lockCheck.overrideReason}]`
+    : '';
   addAuditLogToBatch(batch, {
     action: 'void',
     entity: 'payment',
     entityId: input.payment.id,
-    summary: `Voided payment ${input.payment.id} (₹${amount}${input.studentName ? `, ${input.studentName}` : ''}): ${reason}`,
+    summary: `Voided payment ${input.payment.id} (₹${amount}${input.studentName ? `, ${input.studentName}` : ''}): ${reason}${lockSuffix}`,
     by: input.byUid,
   });
 
   commitBatchNonBlocking(batch, 'voidPayment');
   await Promise.resolve();
+}
+
+export async function createDiscount(input: {
+  student: StudentDoc;
+  amount: number;
+  reason: string;
+  month?: string;
+  byUid: string;
+  role: UserRole;
+  lockedUntilMonth?: string;
+  allowLockedMonthOverride?: boolean;
+  lockedMonthOverrideReason?: string;
+}): Promise<ChargeDoc> {
+  assertWritesAllowed();
+
+  if (input.role !== 'admin') {
+    throw Object.assign(new Error('PERMISSION_DENIED'), { code: 'permission-denied' });
+  }
+  const amount = toIntMoney(input.amount);
+  if (!Number.isInteger(amount) || amount <= 0) {
+    throw new Error('INVALID_AMOUNT');
+  }
+  const reason = input.reason.trim();
+  if (!reason) {
+    throw new Error('DISCOUNT_REASON_REQUIRED');
+  }
+  const month = (input.month ?? '').trim();
+  if (month && !/^\d{4}-\d{2}$/.test(month)) {
+    throw new Error('INVALID_MONTH');
+  }
+
+  const today = todayISO();
+  const lockDate = month || today;
+  const lockCheck = assertMonthOpen(lockDate, {
+    role: input.role,
+    lockedUntilMonth: input.lockedUntilMonth,
+    allowAdminOverride: input.allowLockedMonthOverride,
+    overrideReason: input.lockedMonthOverrideReason,
+  });
+
+  const { db } = getFirebaseServices();
+  const discountId = generateDiscountId(today);
+  const batch = writeBatch(db);
+
+  batch.set(doc(db, 'charges', discountId), {
+    studentId: input.student.id,
+    classId: input.student.classId,
+    type: 'discount',
+    month,
+    amount: -amount,
+    note: reason,
+    voided: false,
+    voidReason: '',
+    createdBy: input.byUid,
+    createdAt: serverTimestamp(),
+    schemaVersion: SCHEMA_VERSION,
+  });
+
+  batch.update(doc(db, 'students', input.student.id), {
+    balance: increment(-amount),
+  });
+
+  batch.update(doc(db, 'classes', input.student.classId), {
+    totalDues: increment(-amount),
+  });
+
+  const lockSuffix = lockCheck.overriddenByAdmin
+    ? ` [Locked month override: ${lockCheck.overrideReason}]`
+    : '';
+  addAuditLogToBatch(batch, {
+    action: 'create',
+    entity: 'discount',
+    entityId: discountId,
+    summary: `Discount ₹${amount} for ${input.student.name}${month ? ` (${month})` : ''}: ${reason}${lockSuffix}`,
+    by: input.byUid,
+  });
+
+  commitBatchNonBlocking(batch, 'createDiscount');
+  await Promise.resolve();
+
+  return {
+    id: discountId,
+    studentId: input.student.id,
+    classId: input.student.classId,
+    type: 'discount',
+    month: month || undefined,
+    amount: -amount,
+    note: reason,
+    voided: false,
+    voidReason: '',
+    createdBy: input.byUid,
+    createdAt: new Date(),
+    schemaVersion: SCHEMA_VERSION,
+    hasPendingWrites: true,
+  };
 }
 
 export async function voidCharge(input: {
@@ -1327,6 +1656,9 @@ export async function voidCharge(input: {
   studentName?: string;
   byUid: string;
   role: UserRole;
+  lockedUntilMonth?: string;
+  allowLockedMonthOverride?: boolean;
+  lockedMonthOverrideReason?: string;
 }): Promise<void> {
   assertWritesAllowed();
 
@@ -1340,6 +1672,16 @@ export async function voidCharge(input: {
   if (!reason) {
     throw new Error('VOID_CHARGE_REASON_REQUIRED');
   }
+
+  const originalDate = input.charge.month
+    ? `${input.charge.month}-01`
+    : toISODateFromTimestampLocal(input.charge.createdAt, todayISO());
+  const lockCheck = assertMonthOpen(originalDate, {
+    role: input.role,
+    lockedUntilMonth: input.lockedUntilMonth,
+    allowAdminOverride: input.allowLockedMonthOverride,
+    overrideReason: input.lockedMonthOverrideReason,
+  });
 
   const { db } = getFirebaseServices();
   const amount = toIntMoney(input.charge.amount);
@@ -1359,11 +1701,15 @@ export async function voidCharge(input: {
     totalDues: increment(-amount),
   });
 
+  const lockSuffix = lockCheck.overriddenByAdmin
+    ? ` [Locked month override: ${lockCheck.overrideReason}]`
+    : '';
+  const isDiscount = input.charge.type === 'discount';
   addAuditLogToBatch(batch, {
     action: 'void',
-    entity: 'charge',
+    entity: isDiscount ? 'discount' : 'charge',
     entityId: input.charge.id,
-    summary: `Voided charge ${input.charge.id} (₹${amount}${input.studentName ? `, ${input.studentName}` : ''}): ${reason}`,
+    summary: `Voided ${isDiscount ? 'discount' : 'charge'} ${input.charge.id} (₹${Math.abs(amount)}${input.studentName ? `, ${input.studentName}` : ''}): ${reason}${lockSuffix}`,
     by: input.byUid,
   });
 
@@ -1393,13 +1739,6 @@ export async function previewMonthlyFees(input: {
   }
   if (!/^\d{4}-\d{2}$/.test(input.month)) {
     throw new Error('INVALID_MONTH');
-  }
-  if (
-    input.lockedUntilMonth &&
-    /^\d{4}-\d{2}$/.test(input.lockedUntilMonth) &&
-    input.month <= input.lockedUntilMonth
-  ) {
-    throw new Error(`GENERATE_MONTH_LOCKED:${input.lockedUntilMonth}`);
   }
 
   const { db } = getFirebaseServices();
@@ -1552,6 +1891,8 @@ export async function generateMonthlyFeesInChunks(input: {
   byUid: string;
   role: UserRole;
   lockedUntilMonth?: string;
+  allowLockedMonthOverride?: boolean;
+  lockedMonthOverrideReason?: string;
   onProgress?: (currentChunk: number, totalChunks: number) => void;
 }): Promise<MonthlyFeeGenerationResult> {
   assertWritesAllowed();
@@ -1560,13 +1901,12 @@ export async function generateMonthlyFeesInChunks(input: {
   if (input.role !== 'admin') {
     throw Object.assign(new Error('PERMISSION_DENIED'), { code: 'permission-denied' });
   }
-  if (
-    input.lockedUntilMonth &&
-    /^\d{4}-\d{2}$/.test(input.lockedUntilMonth) &&
-    input.month <= input.lockedUntilMonth
-  ) {
-    throw new Error(`GENERATE_MONTH_LOCKED:${input.lockedUntilMonth}`);
-  }
+  const lockCheck = assertMonthOpen(input.month, {
+    role: input.role,
+    lockedUntilMonth: input.lockedUntilMonth,
+    allowAdminOverride: input.allowLockedMonthOverride,
+    overrideReason: input.lockedMonthOverrideReason,
+  });
 
   const { db } = getFirebaseServices();
   const chunks = chunkArray(input.billable, 150);
@@ -1615,11 +1955,14 @@ export async function generateMonthlyFeesInChunks(input: {
     }
 
     const formattedChunkTotal = new Intl.NumberFormat('en-IN').format(chunkTotal);
+    const lockSuffix = lockCheck.overriddenByAdmin
+      ? ` [Locked month override: ${lockCheck.overrideReason}]`
+      : '';
     addAuditLogToBatch(batch, {
       action: 'create',
       entity: 'charge',
       entityId: totalChunks > 1 ? `${input.month}_group_${i + 1}` : input.month,
-      summary: `Monthly fees ${input.month}: ${chunk.length} students, ₹${formattedChunkTotal}`,
+      summary: `Monthly fees ${input.month}: ${chunk.length} students, ₹${formattedChunkTotal}${lockSuffix}`,
       by: input.byUid,
     });
 
@@ -3489,6 +3832,7 @@ export async function createClassLog(input: {
   monthSkips: MonthSkipDoc[];
   lockedUntilMonth?: string;
   allowLockedMonthOverride?: boolean;
+  lockedMonthOverrideReason?: string;
 }): Promise<ClassLogDoc> {
   assertWritesAllowed();
 
@@ -3517,15 +3861,12 @@ export async function createClassLog(input: {
     throw new Error(`CLASS_MONTH_SKIPPED:${month}`);
   }
 
-  if (
-    input.lockedUntilMonth &&
-    /^\d{4}-\d{2}$/.test(input.lockedUntilMonth) &&
-    month <= input.lockedUntilMonth
-  ) {
-    if (input.role !== 'admin' || !input.allowLockedMonthOverride) {
-      throw new Error(`MONTH_LOCKED:${input.lockedUntilMonth}`);
-    }
-  }
+  const lockCheck = assertMonthOpen(input.date, {
+    role: input.role,
+    lockedUntilMonth: input.lockedUntilMonth,
+    allowAdminOverride: input.allowLockedMonthOverride,
+    overrideReason: input.lockedMonthOverrideReason,
+  });
 
   if (!input.teacherId.trim()) {
     throw new Error('TEACHER_PROFILE_MISSING');
@@ -3555,11 +3896,14 @@ export async function createClassLog(input: {
     schemaVersion: SCHEMA_VERSION,
   });
 
+  const lockSuffix = lockCheck.overriddenByAdmin
+    ? ` [Locked month override: ${lockCheck.overrideReason}]`
+    : '';
   addAuditLogToBatch(batch, {
     action: 'create',
     entity: 'classLog',
     entityId: logId,
-    summary: `Logged ${periods} period(s) for ${input.className} by ${input.teacherName} on ${input.date}`,
+    summary: `Logged ${periods} period(s) for ${input.className} by ${input.teacherName} on ${input.date}${lockSuffix}`,
     by: input.byUid,
   });
 
@@ -3591,6 +3935,9 @@ export async function voidClassLog(input: {
   className?: string;
   byUid: string;
   role: UserRole;
+  lockedUntilMonth?: string;
+  allowLockedMonthOverride?: boolean;
+  lockedMonthOverrideReason?: string;
 }): Promise<void> {
   assertWritesAllowed();
   if (input.role !== 'admin') {
@@ -3604,6 +3951,13 @@ export async function voidClassLog(input: {
     throw new Error('VOID_LOG_REASON_REQUIRED');
   }
 
+  const lockCheck = assertMonthOpen(input.classLog.date, {
+    role: input.role,
+    lockedUntilMonth: input.lockedUntilMonth,
+    allowAdminOverride: input.allowLockedMonthOverride,
+    overrideReason: input.lockedMonthOverrideReason,
+  });
+
   const { db } = getFirebaseServices();
   const batch = writeBatch(db);
 
@@ -3613,11 +3967,14 @@ export async function voidClassLog(input: {
     voidReason: reason,
   });
 
+  const lockSuffix = lockCheck.overriddenByAdmin
+    ? ` [Locked month override: ${lockCheck.overrideReason}]`
+    : '';
   addAuditLogToBatch(batch, {
     action: 'void',
     entity: 'classLog',
     entityId: input.classLog.id,
-    summary: `Voided class log ${input.classLog.id} (${input.teacherName || input.classLog.teacherId}, ${input.className || input.classLog.classId}, ${input.classLog.date}): ${reason}`,
+    summary: `Voided class log ${input.classLog.id} (${input.teacherName || input.classLog.teacherId}, ${input.className || input.classLog.classId}, ${input.classLog.date}): ${reason}${lockSuffix}`,
     by: input.byUid,
   });
 
@@ -3634,6 +3991,9 @@ export async function generateTeacherSalaryBatch(input: {
   }>;
   byUid: string;
   role: UserRole;
+  lockedUntilMonth?: string;
+  allowLockedMonthOverride?: boolean;
+  lockedMonthOverrideReason?: string;
 }): Promise<number> {
   assertWritesAllowed();
   if (input.role !== 'admin') {
@@ -3642,6 +4002,12 @@ export async function generateTeacherSalaryBatch(input: {
   if (!/^\d{4}-\d{2}$/.test(input.month)) {
     throw new Error('INVALID_MONTH');
   }
+  const lockCheck = assertMonthOpen(input.month, {
+    role: input.role,
+    lockedUntilMonth: input.lockedUntilMonth,
+    allowAdminOverride: input.allowLockedMonthOverride,
+    overrideReason: input.lockedMonthOverrideReason,
+  });
   if (input.items.length === 0) return 0;
 
   const { db } = getFirebaseServices();
@@ -3676,15 +4042,145 @@ export async function generateTeacherSalaryBatch(input: {
     });
   }
 
+  const lockSuffix = lockCheck.overriddenByAdmin
+    ? ` [Locked month override: ${lockCheck.overrideReason}]`
+    : '';
   addAuditLogToBatch(batch, {
     action: 'create',
     entity: 'teacherPayroll',
     entityId: input.month,
-    summary: `Generated salary for ${input.items.length} teacher(s) for ${input.month} (₹${totalPayrollAmount})`,
+    summary: `Generated salary for ${input.items.length} teacher(s) for ${input.month} (₹${totalPayrollAmount})${lockSuffix}`,
     by: input.byUid,
   });
 
   commitBatchNonBlocking(batch, 'generateTeacherSalaryBatch');
   await Promise.resolve();
   return input.items.length;
+}
+
+export async function voidTeacherPayroll(input: {
+  payroll: TeacherPayrollDoc;
+  reason: string;
+  teacherName?: string;
+  byUid: string;
+  role: UserRole;
+  lockedUntilMonth?: string;
+  allowLockedMonthOverride?: boolean;
+  lockedMonthOverrideReason?: string;
+}): Promise<void> {
+  assertWritesAllowed();
+  if (input.role !== 'admin') {
+    throw Object.assign(new Error('PERMISSION_DENIED'), { code: 'permission-denied' });
+  }
+  if (input.payroll.voided) {
+    throw new Error('ALREADY_VOIDED_PAYROLL');
+  }
+  const reason = input.reason.trim();
+  if (!reason) {
+    throw new Error('VOID_PAYROLL_REASON_REQUIRED');
+  }
+
+  const lockCheck = assertMonthOpen(input.payroll.month, {
+    role: input.role,
+    lockedUntilMonth: input.lockedUntilMonth,
+    allowAdminOverride: input.allowLockedMonthOverride,
+    overrideReason: input.lockedMonthOverrideReason,
+  });
+
+  const { db } = getFirebaseServices();
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'teacherPayroll', input.payroll.id), {
+    voided: true,
+    voidReason: reason,
+  });
+
+  const lockSuffix = lockCheck.overriddenByAdmin
+    ? ` [Locked month override: ${lockCheck.overrideReason}]`
+    : '';
+  addAuditLogToBatch(batch, {
+    action: 'void',
+    entity: 'teacherPayroll',
+    entityId: input.payroll.id,
+    summary: `Voided salary ${input.payroll.id} (${input.teacherName || input.payroll.teacherId}, ${input.payroll.month}, ₹${input.payroll.totalAmount}): ${reason}${lockSuffix}`,
+    by: input.byUid,
+  });
+
+  commitBatchNonBlocking(batch, 'voidTeacherPayroll');
+  await Promise.resolve();
+}
+
+export async function createMonthSkip(input: {
+  classId: string; // classId or 'ALL'
+  className: string;
+  month: string; // 'YYYY-MM' or 'ALL'
+  reason: string;
+  byUid: string;
+  role: UserRole;
+}): Promise<string> {
+  assertWritesAllowed();
+  if (input.role !== 'admin') {
+    throw Object.assign(new Error('PERMISSION_DENIED'), { code: 'permission-denied' });
+  }
+  const classId = input.classId.trim() || 'ALL';
+  const month = input.month.trim() || 'ALL';
+  if (month !== 'ALL' && !/^\d{4}-\d{2}$/.test(month)) {
+    throw new Error('INVALID_MONTH');
+  }
+
+  const { db } = getFirebaseServices();
+  const skipId = generateId();
+  const reason = input.reason.trim();
+  const batch = writeBatch(db);
+
+  batch.set(doc(db, 'monthSkips', skipId), {
+    classId,
+    month,
+    active: true,
+    reason,
+    createdBy: input.byUid,
+    createdAt: serverTimestamp(),
+    schemaVersion: SCHEMA_VERSION,
+  });
+
+  addAuditLogToBatch(batch, {
+    action: 'create',
+    entity: 'monthSkip',
+    entityId: skipId,
+    summary: `Skipped ${input.className} for ${month}${reason ? `: ${reason}` : ''}`,
+    by: input.byUid,
+  });
+
+  commitBatchNonBlocking(batch, 'createMonthSkip');
+  await Promise.resolve();
+  return skipId;
+}
+
+export async function setMonthSkipActive(input: {
+  skip: MonthSkipDoc;
+  active: boolean;
+  className: string;
+  byUid: string;
+  role: UserRole;
+}): Promise<void> {
+  assertWritesAllowed();
+  if (input.role !== 'admin') {
+    throw Object.assign(new Error('PERMISSION_DENIED'), { code: 'permission-denied' });
+  }
+
+  const { db } = getFirebaseServices();
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'monthSkips', input.skip.id), {
+    active: input.active,
+  });
+
+  addAuditLogToBatch(batch, {
+    action: input.active ? 'reactivate' : 'deactivate',
+    entity: 'monthSkip',
+    entityId: input.skip.id,
+    summary: `${input.active ? 'Enabled' : 'Disabled'} month skip (${input.className}, ${input.skip.month})`,
+    by: input.byUid,
+  });
+
+  commitBatchNonBlocking(batch, 'setMonthSkipActive');
+  await Promise.resolve();
 }

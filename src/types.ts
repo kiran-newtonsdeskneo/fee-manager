@@ -170,6 +170,7 @@ export interface AuditLogDoc {
   by: string;
   at?: unknown;
   schemaVersion: number;
+  hasPendingWrites?: boolean;
 }
 
 export interface StudentBalanceDiff {
