@@ -1,11 +1,27 @@
-import React, { useMemo, useState } from 'react';
-import { Check, Plus, Search, Users } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, ChevronDown, Download, Plus, Search, Users, X } from 'lucide-react';
 import { ListSkeleton } from '../components/Skeletons';
 import { SyncBadge } from '../components/SyncBadge';
 import { formatRupees, todayISO, translations } from '../i18n/translations';
 import { ChargeDoc, ClassDoc, Language, PaymentDoc, StudentDoc, UserRole } from '../types';
+import {
+  buildCsvContentWithBom,
+  buildExcelWorkbookBlob,
+  ExcelSheetSpec,
+  sanitizeCsvCell,
+} from '../utils/csvAndExcel';
+import { downloadOrShareBlob } from '../utils/fileDownload';
 import { formatDateDDMMYYYY } from '../utils/numberToWords';
-import { calendarDaysBetween } from '../utils/reportCalculations';
+import { calendarDaysBetween, computeUnpaidMonthlyChargesMap } from '../utils/reportCalculations';
+
+function sanitizeFilenamePart(value: string): string {
+  return value
+    .trim()
+    .replace(/[\\/:*?"<>|\s]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 40);
+}
 
 type StatusFilter = 'all' | 'due' | 'paid' | 'advance';
 type SortOption = 'roll' | 'name' | 'dues_desc' | 'dues_asc' | 'last_payment';
@@ -30,6 +46,7 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
   role,
   classes,
   students,
+  charges,
   payments,
   loading,
   selectedClassId,
@@ -41,8 +58,53 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
   const t = translations[lang];
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [selectedMonth, setSelectedMonth] = useState('');
   const [sortBy, setSortBy] = useState<SortOption>('roll');
   const [noPayment30Days, setNoPayment30Days] = useState(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportToast, setExportToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const exportMenuRef = useRef<HTMLDivElement | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!exportMenuOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+        setExportMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setExportMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [exportMenuOpen]);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  const showToast = (kind: 'ok' | 'err', text: string) => {
+    setExportToast({ kind, text });
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setExportToast(null);
+      toastTimerRef.current = null;
+    }, 3000);
+  };
 
   const activeClasses = useMemo(() => classes.filter((c) => c.active), [classes]);
 
@@ -64,6 +126,12 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
     return map;
   }, [payments]);
 
+  const unpaidMonthlyByStudent = useMemo(
+    () => computeUnpaidMonthlyChargesMap(charges, payments),
+    [charges, payments]
+  );
+
+  const hasValidSelectedMonth = /^\d{4}-\d{2}$/.test(selectedMonth);
   const today = todayISO();
 
   const filteredStudents = useMemo(() => {
@@ -83,6 +151,13 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
         if (noPayment30Days) {
           const lastPaidOn = latestPaymentByStudent.get(s.id);
           if (lastPaidOn && calendarDaysBetween(lastPaidOn, today) <= 30) {
+            return false;
+          }
+        }
+
+        if (hasValidSelectedMonth) {
+          const info = unpaidMonthlyByStudent.get(s.id);
+          if (!info || !info.unpaidMonths.some((u) => u.month === selectedMonth)) {
             return false;
           }
         }
@@ -121,6 +196,9 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
     selectedClassId,
     statusFilter,
     noPayment30Days,
+    hasValidSelectedMonth,
+    selectedMonth,
+    unpaidMonthlyByStudent,
     search,
     sortBy,
     latestPaymentByStudent,
@@ -149,6 +227,149 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
     { key: 'paid', label: t.statusPaid },
     { key: 'advance', label: t.statusAdvance },
   ];
+
+  const getUnpaidAmountForSelectedMonth = (studentId: string): number | null => {
+    if (!hasValidSelectedMonth) return null;
+    const info = unpaidMonthlyByStudent.get(studentId);
+    const entry = info?.unpaidMonths.find((u) => u.month === selectedMonth);
+    return entry ? entry.amount : null;
+  };
+
+  const buildExportBaseFilename = (): string => {
+    const parts = [`students-${today}`];
+    if (selectedClassId !== 'all') {
+      const clsName = classMap.get(selectedClassId)?.name;
+      if (clsName) {
+        const sanitized = sanitizeFilenamePart(clsName);
+        if (sanitized) parts.push(sanitized);
+      }
+    }
+    if (hasValidSelectedMonth) {
+      parts.push(selectedMonth);
+    }
+    return parts.join('-');
+  };
+
+  const handleExport = async (format: 'csv' | 'xlsx') => {
+    setExportMenuOpen(false);
+    if (filteredStudents.length === 0 || exporting) return;
+
+    setExporting(true);
+    try {
+      const headers = [
+        t.rollLabel,
+        t.studentNameLabel,
+        t.guardianLabel,
+        t.phoneLabel,
+        t.classLabel,
+        t.exportColDues,
+        t.statusColumn,
+        t.exportColLastPayment,
+        t.exportColUnpaidMonths,
+        t.exportColUnpaidSelectedMonth,
+      ];
+
+      const exportItems = filteredStudents.map((s) => {
+        const clsName = classMap.get(s.classId)?.name || '';
+        const statusText = s.balance > 0 ? 'Due' : s.balance < 0 ? 'Advance' : 'Paid';
+        const lastPaidOn = latestPaymentByStudent.get(s.id);
+        const lastPaymentStr = lastPaidOn ? formatDateDDMMYYYY(lastPaidOn) : '';
+        const unpaidInfo = unpaidMonthlyByStudent.get(s.id);
+        const unpaidMonthsStr = unpaidInfo
+          ? unpaidInfo.unpaidMonths.map((u) => u.month).join(', ')
+          : '';
+        const selectedMonthAmt = getUnpaidAmountForSelectedMonth(s.id);
+        return {
+          roll: s.roll,
+          name: s.name,
+          guardian: s.guardianName,
+          phone: s.phone,
+          className: clsName,
+          dues: Math.round(s.balance),
+          status: statusText,
+          lastPayment: lastPaymentStr,
+          unpaidMonths: unpaidMonthsStr,
+          unpaidSelectedMonth: selectedMonthAmt !== null ? selectedMonthAmt : '',
+        };
+      });
+
+      const baseName = buildExportBaseFilename();
+
+      if (format === 'csv') {
+        const rows = exportItems.map((item) => [
+          item.roll,
+          item.name,
+          item.guardian,
+          item.phone,
+          item.className,
+          item.dues,
+          item.status,
+          item.lastPayment,
+          item.unpaidMonths,
+          item.unpaidSelectedMonth,
+        ]);
+        const csvContent = buildCsvContentWithBom(headers, rows);
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        await downloadOrShareBlob({
+          blob,
+          filename: `${baseName}.csv`,
+          mimeType: 'text/csv;charset=utf-8;',
+          shareTitle: baseName,
+        });
+      } else {
+        const sheet: ExcelSheetSpec = {
+          name: 'Students',
+          columns: [
+            { header: headers[0], key: 'roll', type: 'text' },
+            { header: headers[1], key: 'name', type: 'text' },
+            { header: headers[2], key: 'guardian', type: 'text' },
+            { header: headers[3], key: 'phone', type: 'text' },
+            { header: headers[4], key: 'className', type: 'text' },
+            { header: headers[5], key: 'dues', type: 'signedInt' },
+            { header: headers[6], key: 'status', type: 'text' },
+            { header: headers[7], key: 'lastPayment', type: 'text' },
+            { header: headers[8], key: 'unpaidMonths', type: 'text' },
+            {
+              header: headers[9],
+              key: 'unpaidSelectedMonth',
+              type: hasValidSelectedMonth ? 'int' : 'text',
+            },
+          ],
+          rows: exportItems.map((item) => ({
+            roll: sanitizeCsvCell(item.roll),
+            name: sanitizeCsvCell(item.name),
+            guardian: sanitizeCsvCell(item.guardian),
+            phone: sanitizeCsvCell(item.phone),
+            className: sanitizeCsvCell(item.className),
+            dues: item.dues,
+            status: sanitizeCsvCell(item.status),
+            lastPayment: sanitizeCsvCell(item.lastPayment),
+            unpaidMonths: sanitizeCsvCell(item.unpaidMonths),
+            unpaidSelectedMonth:
+              hasValidSelectedMonth && typeof item.unpaidSelectedMonth === 'number'
+                ? item.unpaidSelectedMonth
+                : '',
+          })),
+        };
+        const blob = await buildExcelWorkbookBlob([sheet]);
+        await downloadOrShareBlob({
+          blob,
+          filename: `${baseName}.xlsx`,
+          mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          shareTitle: baseName,
+        });
+      }
+
+      showToast(
+        'ok',
+        t.exportedStudentsToast.replace('{count}', String(filteredStudents.length))
+      );
+    } catch {
+      showToast('err', t.exportErrorGeneric);
+    } finally {
+      setExporting(false);
+    }
+  };
 
   return (
     <div className="space-y-4 pb-20 lg:pb-6">
@@ -256,30 +477,117 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
             >
               {t.noPaymentLast30Days}
             </button>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <label
+                htmlFor="students-month-filter"
+                className="sr-only"
+              >
+                {t.unpaidForMonthLabel}
+              </label>
+              <input
+                id="students-month-filter"
+                type="month"
+                value={selectedMonth}
+                onChange={(e) => setSelectedMonth(e.target.value)}
+                aria-label={t.unpaidForMonthLabel}
+                title={t.unpaidForMonthLabel}
+                className={`min-h-[52px] md:min-h-[40px] rounded-xl border px-3 py-2 md:py-1.5 text-[16px] md:text-sm font-semibold transition focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25 ${
+                  hasValidSelectedMonth
+                    ? 'border-[#00C896] bg-emerald-50/60 text-emerald-900'
+                    : 'border-slate-200 bg-white text-slate-700'
+                }`}
+              />
+              {selectedMonth && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedMonth('')}
+                  aria-label={t.clearMonthFilter}
+                  title={t.clearMonthFilter}
+                  className="inline-flex min-h-[52px] min-w-[48px] md:min-h-[40px] md:min-w-[40px] items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
           </div>
 
-          <div className="flex flex-col md:flex-row md:items-center gap-1.5 md:gap-2 shrink-0">
-            <label
-              htmlFor="students-sort"
-              className="text-[17px] md:text-sm font-semibold text-slate-700 whitespace-nowrap"
-            >
-              {t.sortLabel}
-            </label>
-            <select
-              id="students-sort"
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as SortOption)}
-              className="min-h-[52px] md:min-h-[40px] w-full md:w-auto rounded-xl border border-slate-200 bg-white px-3.5 py-2 md:py-1.5 text-[17px] md:text-sm font-semibold text-slate-800 shadow-sm lg:shadow-none focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
-            >
-              <option value="roll">{t.sortRoll}</option>
-              <option value="name">{t.sortNameAsc}</option>
-              <option value="dues_desc">{t.sortDuesHighLow}</option>
-              <option value="dues_asc">{t.sortDuesLowHigh}</option>
-              <option value="last_payment">{t.sortLastPaymentOldest}</option>
-            </select>
+          <div className="flex flex-col sm:flex-row sm:items-end md:items-center gap-2 shrink-0">
+            <div className="flex flex-col md:flex-row md:items-center gap-1.5 md:gap-2 flex-1 sm:flex-none">
+              <label
+                htmlFor="students-sort"
+                className="text-[17px] md:text-sm font-semibold text-slate-700 whitespace-nowrap"
+              >
+                {t.sortLabel}
+              </label>
+              <select
+                id="students-sort"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as SortOption)}
+                className="min-h-[52px] md:min-h-[40px] w-full md:w-auto rounded-xl border border-slate-200 bg-white px-3.5 py-2 md:py-1.5 text-[17px] md:text-sm font-semibold text-slate-800 shadow-sm lg:shadow-none focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
+              >
+                <option value="roll">{t.sortRoll}</option>
+                <option value="name">{t.sortNameAsc}</option>
+                <option value="dues_desc">{t.sortDuesHighLow}</option>
+                <option value="dues_asc">{t.sortDuesLowHigh}</option>
+                <option value="last_payment">{t.sortLastPaymentOldest}</option>
+              </select>
+            </div>
+
+            <div className="relative" ref={exportMenuRef}>
+              <button
+                type="button"
+                disabled={filteredStudents.length === 0 || exporting}
+                aria-haspopup="menu"
+                aria-expanded={exportMenuOpen}
+                onClick={() => setExportMenuOpen((prev) => !prev)}
+                className="inline-flex min-h-[52px] md:min-h-[40px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 md:py-1.5 text-[16px] md:text-sm font-semibold text-slate-800 shadow-sm lg:shadow-none hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed transition whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+              >
+                <Download className="h-4 w-4 text-slate-600" />
+                <span>{t.exportButtonLabel}</span>
+                <ChevronDown className="h-4 w-4 text-slate-500" />
+              </button>
+              {exportMenuOpen && (
+                <div
+                  role="menu"
+                  className="absolute right-0 mt-1.5 w-44 z-30 rounded-xl border border-slate-200 bg-white py-1 shadow-lg"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => void handleExport('csv')}
+                    className="flex w-full min-h-[44px] md:min-h-[38px] items-center px-3.5 py-2 text-left text-[15px] md:text-sm font-medium text-slate-800 hover:bg-slate-50 focus-visible:outline-none focus-visible:bg-emerald-50"
+                  >
+                    {t.exportCsvOption}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => void handleExport('xlsx')}
+                    className="flex w-full min-h-[44px] md:min-h-[38px] items-center px-3.5 py-2 text-left text-[15px] md:text-sm font-medium text-slate-800 hover:bg-slate-50 focus-visible:outline-none focus-visible:bg-emerald-50"
+                  >
+                    {t.exportExcelOption}
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>
+
+      {exportToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`fixed bottom-24 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 rounded-xl px-4 py-2.5 text-[15px] md:text-sm font-semibold shadow-lg ${
+            exportToast.kind === 'ok'
+              ? 'bg-slate-900 text-white'
+              : 'bg-red-600 text-white'
+          }`}
+        >
+          {exportToast.text}
+        </div>
+      )}
 
       {/* Summary Bar */}
       {!loading && (
@@ -338,6 +646,11 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
               const isDue = student.balance > 0;
               const isAdvance = student.balance < 0;
               const lastPaidOn = latestPaymentByStudent.get(student.id);
+              const unpaidInfo = unpaidMonthlyByStudent.get(student.id);
+              const unpaidMonthsText = unpaidInfo
+                ? unpaidInfo.unpaidMonths.map((u) => u.month).join(', ')
+                : '—';
+              const selectedMonthAmt = getUnpaidAmountForSelectedMonth(student.id);
 
               return (
                 <button
@@ -367,6 +680,14 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
                     <p className="mt-0.5 text-[14px] md:text-sm text-slate-500 tabular-nums">
                       {t.lastPaymentColumn}: {lastPaidOn ? formatDateDDMMYYYY(lastPaidOn) : '—'}
                     </p>
+                    <p className="mt-0.5 text-[14px] md:text-sm text-slate-500 tabular-nums break-words">
+                      {t.unpaidMonthsColumn}: {unpaidMonthsText}
+                    </p>
+                    {selectedMonthAmt !== null && (
+                      <p className="mt-0.5 text-[14px] md:text-sm font-semibold text-red-600 tabular-nums">
+                        {t.unpaidAmountForMonthColumn} ({selectedMonth}): {formatRupees(selectedMonthAmt)}
+                      </p>
+                    )}
                   </div>
 
                   <div className="flex flex-col items-end gap-1 shrink-0">
@@ -427,6 +748,14 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
                     <th scope="col" className="px-4 py-3.5 whitespace-nowrap">
                       {t.lastPaymentColumn}
                     </th>
+                    <th scope="col" className="px-4 py-3.5 whitespace-nowrap">
+                      {t.unpaidMonthsColumn}
+                    </th>
+                    {hasValidSelectedMonth && (
+                      <th scope="col" className="px-4 py-3.5 text-right whitespace-nowrap">
+                        {t.unpaidAmountForMonthColumn}
+                      </th>
+                    )}
                     <th scope="col" className="px-4 py-3.5 text-right whitespace-nowrap">
                       {t.duesLabel}
                     </th>
@@ -445,6 +774,11 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
                     const isAdvance = student.balance < 0;
                     const isSelected = selectedStudentId === student.id;
                     const lastPaidOn = latestPaymentByStudent.get(student.id);
+                    const unpaidInfo = unpaidMonthlyByStudent.get(student.id);
+                    const unpaidMonthsText = unpaidInfo
+                      ? unpaidInfo.unpaidMonths.map((u) => u.month).join(', ')
+                      : '—';
+                    const selectedMonthAmt = getUnpaidAmountForSelectedMonth(student.id);
 
                     return (
                       <tr
@@ -482,6 +816,14 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
                         <td className="px-4 py-3 text-slate-700 tabular-nums whitespace-nowrap">
                           {lastPaidOn ? formatDateDDMMYYYY(lastPaidOn) : '—'}
                         </td>
+                        <td className="px-4 py-3 text-slate-700 text-sm tabular-nums max-w-[200px]">
+                          {unpaidMonthsText}
+                        </td>
+                        {hasValidSelectedMonth && (
+                          <td className="px-4 py-3 text-right font-semibold text-red-600 tabular-nums whitespace-nowrap">
+                            {selectedMonthAmt !== null ? formatRupees(selectedMonthAmt) : '—'}
+                          </td>
+                        )}
                         <td
                           className={`px-4 py-3 text-right font-bold tabular-nums whitespace-nowrap ${
                             isDue

@@ -55,7 +55,7 @@ export function buildStudentsTemplateCsv(): string {
 export interface ExcelColumnSpec {
   header: string;
   key: string;
-  type?: 'text' | 'int';
+  type?: 'text' | 'int' | 'signedInt';
   width?: number;
 }
 
@@ -107,6 +107,9 @@ export async function buildExcelWorkbookBlob(sheets: ExcelSheetSpec[]): Promise<
         if (col.type === 'int') {
           const num = Math.max(0, Math.round(Number(val ?? 0)));
           rowValues[col.key] = Number.isFinite(num) ? num : 0;
+        } else if (col.type === 'signedInt') {
+          const num = Math.round(Number(val ?? 0));
+          rowValues[col.key] = Number.isFinite(num) ? num : 0;
         } else {
           rowValues[col.key] = val === undefined || val === null ? '' : String(val);
         }
@@ -118,7 +121,7 @@ export async function buildExcelWorkbookBlob(sheets: ExcelSheetSpec[]): Promise<
       const column = ws.getColumn(idx + 1);
       if (col.type === 'text') {
         column.numFmt = '@';
-      } else if (col.type === 'int') {
+      } else if (col.type === 'int' || col.type === 'signedInt') {
         column.numFmt = '0';
       }
     });

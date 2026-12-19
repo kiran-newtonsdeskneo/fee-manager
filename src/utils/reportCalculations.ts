@@ -431,3 +431,66 @@ export function computeOverdueAgeing(params: {
     overdue30Plus,
   };
 }
+
+export interface StudentUnpaidMonthlyInfo {
+  unpaidMonths: Array<{ month: string; amount: number }>;
+}
+
+/**
+ * Pure FIFO allocation of non-voided payments against non-voided monthly charges
+ * sorted by month ascending. A month counts as unpaid if its charge is not fully covered
+ * by the allocated payments (partial payment keeps the remaining unpaid amount).
+ */
+export function computeUnpaidMonthlyChargesMap(
+  charges: ChargeDoc[],
+  payments: PaymentDoc[]
+): Map<string, StudentUnpaidMonthlyInfo> {
+  const monthlyChargesByStudent = new Map<string, Array<{ month: string; amount: number; id: string }>>();
+  for (const ch of charges) {
+    if (ch.voided || ch.type !== 'monthly' || !ch.studentId || !ch.month) continue;
+    if (!/^\d{4}-\d{2}$/.test(ch.month)) continue;
+    const amt = Math.round(ch.amount);
+    if (amt <= 0) continue;
+    const list = monthlyChargesByStudent.get(ch.studentId);
+    if (list) list.push({ month: ch.month, amount: amt, id: ch.id });
+    else monthlyChargesByStudent.set(ch.studentId, [{ month: ch.month, amount: amt, id: ch.id }]);
+  }
+
+  const totalPaymentsByStudent = new Map<string, number>();
+  for (const p of payments) {
+    if (p.voided || !p.studentId) continue;
+    const amt = Math.max(0, Math.round(p.amount));
+    if (amt <= 0) continue;
+    totalPaymentsByStudent.set(p.studentId, (totalPaymentsByStudent.get(p.studentId) ?? 0) + amt);
+  }
+
+  const result = new Map<string, StudentUnpaidMonthlyInfo>();
+
+  for (const [studentId, list] of monthlyChargesByStudent.entries()) {
+    list.sort((a, b) => a.month.localeCompare(b.month) || a.id.localeCompare(b.id));
+    let remainingCredit = totalPaymentsByStudent.get(studentId) ?? 0;
+    const unpaidMonths: Array<{ month: string; amount: number }> = [];
+
+    for (const mc of list) {
+      if (remainingCredit >= mc.amount) {
+        remainingCredit -= mc.amount;
+        continue;
+      }
+      const unpaidAmt = mc.amount - remainingCredit;
+      remainingCredit = 0;
+
+      const last = unpaidMonths[unpaidMonths.length - 1];
+      if (last && last.month === mc.month) {
+        last.amount += unpaidAmt;
+      } else {
+        unpaidMonths.push({ month: mc.month, amount: unpaidAmt });
+      }
+    }
+
+    if (unpaidMonths.length > 0) {
+      result.set(studentId, { unpaidMonths });
+    }
+  }
+
+  return result;
+}
