@@ -955,10 +955,12 @@ export default function App() {
                 <StudentsScreen
                   lang={lang}
                   role={userProfile.role}
+                  instituteName={appConfig?.instituteName?.trim() || ''}
                   classes={classes}
                   students={students}
                   charges={charges}
                   payments={payments}
+                  monthSkips={monthSkips}
                   loading={dataLoading}
                   selectedClassId={selectedClassId}
                   selectedStudentId={selectedStudent?.id || null}

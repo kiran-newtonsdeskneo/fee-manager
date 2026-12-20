@@ -1,9 +1,25 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, Download, Plus, Search, Users, X } from 'lucide-react';
+import { Check, ChevronDown, Download, FileText, Plus, Search, Users, X } from 'lucide-react';
 import { ListSkeleton } from '../components/Skeletons';
 import { SyncBadge } from '../components/SyncBadge';
 import { formatRupees, todayISO, translations } from '../i18n/translations';
-import { ChargeDoc, ClassDoc, Language, PaymentDoc, StudentDoc, UserRole } from '../types';
+import {
+  buildDuesReportHtml,
+  buildMonthSheetHtml,
+  formatFullMonthLabel,
+  formatShortMonthLabel,
+  MonthCellStatus,
+} from '../reports/feeReportTemplate';
+import { printReport } from '../reports/printReport';
+import {
+  ChargeDoc,
+  ClassDoc,
+  Language,
+  MonthSkipDoc,
+  PaymentDoc,
+  StudentDoc,
+  UserRole,
+} from '../types';
 import {
   buildCsvContentWithBom,
   buildExcelWorkbookBlob,
@@ -29,10 +45,12 @@ type SortOption = 'roll' | 'name' | 'dues_desc' | 'dues_asc' | 'last_payment';
 interface StudentsScreenProps {
   lang: Language;
   role: UserRole;
+  instituteName?: string;
   classes: ClassDoc[];
   students: StudentDoc[];
   charges: ChargeDoc[];
   payments: PaymentDoc[];
+  monthSkips?: MonthSkipDoc[];
   loading: boolean;
   selectedClassId: string;
   selectedStudentId?: string | null;
@@ -44,10 +62,12 @@ interface StudentsScreenProps {
 export const StudentsScreen: React.FC<StudentsScreenProps> = ({
   lang,
   role,
+  instituteName,
   classes,
   students,
   charges,
   payments,
+  monthSkips = [],
   loading,
   selectedClassId,
   selectedStudentId,
@@ -63,20 +83,28 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
   const [noPayment30Days, setNoPayment30Days] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [reportsMenuOpen, setReportsMenuOpen] = useState(false);
+  const [generatingReport, setGeneratingReport] = useState(false);
   const [exportToast, setExportToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const exportMenuRef = useRef<HTMLDivElement | null>(null);
+  const reportsMenuRef = useRef<HTMLDivElement | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (!exportMenuOpen) return;
+    if (!exportMenuOpen && !reportsMenuOpen) return;
     const handleClickOutside = (e: MouseEvent) => {
-      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (exportMenuOpen && exportMenuRef.current && !exportMenuRef.current.contains(target)) {
         setExportMenuOpen(false);
+      }
+      if (reportsMenuOpen && reportsMenuRef.current && !reportsMenuRef.current.contains(target)) {
+        setReportsMenuOpen(false);
       }
     };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setExportMenuOpen(false);
+        setReportsMenuOpen(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -85,7 +113,7 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
       document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [exportMenuOpen]);
+  }, [exportMenuOpen, reportsMenuOpen]);
 
   useEffect(() => {
     return () => {
@@ -95,7 +123,7 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
     };
   }, []);
 
-  const showToast = (kind: 'ok' | 'err', text: string) => {
+  const showToast = (kind: 'ok' | 'err', text: string, durationMs = 3000) => {
     setExportToast({ kind, text });
     if (toastTimerRef.current !== null) {
       window.clearTimeout(toastTimerRef.current);
@@ -103,7 +131,7 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
     toastTimerRef.current = window.setTimeout(() => {
       setExportToast(null);
       toastTimerRef.current = null;
-    }, 3000);
+    }, durationMs);
   };
 
   const activeClasses = useMemo(() => classes.filter((c) => c.active), [classes]);
@@ -371,6 +399,212 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
     }
   };
 
+  const getReportContext = () => {
+    const resolvedInstituteName = (instituteName || '').trim() || t.appName;
+    const reportClassName =
+      selectedClassId !== 'all'
+        ? classMap.get(selectedClassId)?.name || t.allClassesReportLabel
+        : t.allClassesReportLabel;
+    const formattedToday = formatDateDDMMYYYY(today);
+    const filteredIds = new Set(filteredStudents.map((s) => s.id));
+    return { resolvedInstituteName, reportClassName, formattedToday, filteredIds };
+  };
+
+  const handlePrintDuesReport = async () => {
+    setReportsMenuOpen(false);
+    if (filteredStudents.length === 0 || generatingReport) return;
+
+    setGeneratingReport(true);
+    try {
+      const { resolvedInstituteName, reportClassName, formattedToday, filteredIds } =
+        getReportContext();
+
+      let totalBilled = 0;
+      for (const ch of charges) {
+        if (ch.voided || !filteredIds.has(ch.studentId)) continue;
+        totalBilled += Math.round(ch.amount);
+      }
+
+      let totalCollected = 0;
+      for (const p of payments) {
+        if (p.voided || !filteredIds.has(p.studentId)) continue;
+        totalCollected += Math.round(p.amount);
+      }
+
+      const dueStudents = filteredStudents
+        .filter((s) => s.balance > 0)
+        .sort(
+          (a, b) =>
+            b.balance - a.balance ||
+            a.roll.localeCompare(b.roll, undefined, { numeric: true }) ||
+            a.name.localeCompare(b.name)
+        );
+
+      const unpaidYearSet = new Set<string>();
+      for (const s of dueStudents) {
+        const info = unpaidMonthlyByStudent.get(s.id);
+        if (!info) continue;
+        for (const u of info.unpaidMonths) {
+          unpaidYearSet.add(u.month.slice(0, 4));
+        }
+      }
+      const includeYear = unpaidYearSet.size > 1;
+
+      const rows = dueStudents.map((s) => {
+        const unpaidInfo = unpaidMonthlyByStudent.get(s.id);
+        const unpaidMonths = unpaidInfo
+          ? unpaidInfo.unpaidMonths
+              .map((u) => formatShortMonthLabel(u.month, lang, includeYear))
+              .join(', ')
+          : '—';
+        const lastPaidOn = latestPaymentByStudent.get(s.id);
+        const lastPaymentDate = lastPaidOn ? formatDateDDMMYYYY(lastPaidOn) : '—';
+        const lastPaymentOld = Boolean(lastPaidOn && calendarDaysBetween(lastPaidOn, today) > 30);
+        return {
+          roll: s.roll,
+          name: s.name,
+          unpaidMonths,
+          lastPaymentDate,
+          lastPaymentOld,
+          dueAmount: Math.round(s.balance),
+        };
+      });
+
+      const fullyPaidNames = filteredStudents.filter((s) => s.balance <= 0).map((s) => s.name);
+
+      const html = buildDuesReportHtml({
+        lang,
+        instituteName: resolvedInstituteName,
+        className: reportClassName,
+        asOfDate: formattedToday,
+        generatedDate: formattedToday,
+        totalStudentsCount: filteredStudents.length,
+        totalBilled,
+        totalCollected,
+        fullyPaidNames,
+        rows,
+      });
+
+      showToast('ok', t.reportSavePdfHintToast, 4000);
+      await printReport(html, () => showToast('err', t.reportPrintError));
+    } catch {
+      showToast('err', t.reportPrintError);
+    } finally {
+      setGeneratingReport(false);
+    }
+  };
+
+  const handlePrintMonthSheet = async () => {
+    setReportsMenuOpen(false);
+    if (filteredStudents.length === 0 || generatingReport) return;
+
+    setGeneratingReport(true);
+    try {
+      const { resolvedInstituteName, reportClassName, formattedToday, filteredIds } =
+        getReportContext();
+
+      const monthSet = new Set<string>();
+      const monthlyChargeByStudent = new Map<string, Map<string, number>>();
+      const billedByStudent = new Map<string, number>();
+
+      for (const ch of charges) {
+        if (ch.voided || !filteredIds.has(ch.studentId)) continue;
+        const amt = Math.round(ch.amount);
+        billedByStudent.set(ch.studentId, (billedByStudent.get(ch.studentId) ?? 0) + amt);
+
+        if (ch.type === 'monthly' && ch.month && /^\d{4}-\d{2}$/.test(ch.month) && amt > 0) {
+          monthSet.add(ch.month);
+          let stuMonths = monthlyChargeByStudent.get(ch.studentId);
+          if (!stuMonths) {
+            stuMonths = new Map<string, number>();
+            monthlyChargeByStudent.set(ch.studentId, stuMonths);
+          }
+          stuMonths.set(ch.month, (stuMonths.get(ch.month) ?? 0) + amt);
+        }
+      }
+
+      const paidByStudent = new Map<string, number>();
+      for (const p of payments) {
+        if (p.voided || !filteredIds.has(p.studentId)) continue;
+        const amt = Math.round(p.amount);
+        paidByStudent.set(p.studentId, (paidByStudent.get(p.studentId) ?? 0) + amt);
+      }
+
+      const sortedMonths = Array.from(monthSet).sort();
+      const includeYear = new Set(sortedMonths.map((m) => m.slice(0, 4))).size > 1;
+      const months = sortedMonths.map((m) => ({
+        month: m,
+        label: formatShortMonthLabel(m, lang, includeYear),
+      }));
+
+      const rows = filteredStudents.map((s) => {
+        const stuMonths = monthlyChargeByStudent.get(s.id);
+        const unpaidList = unpaidMonthlyByStudent.get(s.id)?.unpaidMonths ?? [];
+        const unpaidMap = new Map<string, number>();
+        for (const u of unpaidList) {
+          unpaidMap.set(u.month, u.amount);
+        }
+
+        const cells: Record<string, MonthCellStatus> = {};
+        for (const m of sortedMonths) {
+          const monthCharge = stuMonths?.get(m) ?? 0;
+          if (monthCharge <= 0) {
+            cells[m] = { kind: 'none' };
+            continue;
+          }
+          const unpaidAmt = unpaidMap.get(m) ?? 0;
+          if (unpaidAmt <= 0) {
+            cells[m] = { kind: 'paid' };
+          } else {
+            cells[m] = {
+              kind: 'due',
+              unpaidAmount: unpaidAmt,
+              partial: unpaidAmt < monthCharge,
+            };
+          }
+        }
+
+        return {
+          roll: s.roll,
+          name: s.name,
+          cells,
+          billed: billedByStudent.get(s.id) ?? 0,
+          paid: paidByStudent.get(s.id) ?? 0,
+          due: Math.round(s.balance),
+        };
+      });
+
+      const skippedMonthSet = new Set<string>();
+      for (const ms of monthSkips) {
+        if (!ms.active || !/^\d{4}-\d{2}$/.test(ms.month)) continue;
+        if (ms.classId === 'ALL' || (selectedClassId !== 'all' && ms.classId === selectedClassId)) {
+          skippedMonthSet.add(ms.month);
+        }
+      }
+      const skippedMonthNames = Array.from(skippedMonthSet)
+        .sort()
+        .map((m) => formatFullMonthLabel(m, lang));
+
+      const html = buildMonthSheetHtml({
+        lang,
+        instituteName: resolvedInstituteName,
+        className: reportClassName,
+        asOfDate: formattedToday,
+        generatedDate: formattedToday,
+        months,
+        rows,
+        skippedMonthNames: skippedMonthNames.length > 0 ? skippedMonthNames : undefined,
+      });
+
+      showToast('ok', t.reportSavePdfHintToast, 4000);
+      await printReport(html, () => showToast('err', t.reportPrintError));
+    } catch {
+      showToast('err', t.reportPrintError);
+    } finally {
+      setGeneratingReport(false);
+    }
+  };
+
   return (
     <div className="space-y-4 pb-20 lg:pb-6">
       {role === 'teacher' && (
@@ -540,7 +774,10 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
                 disabled={filteredStudents.length === 0 || exporting}
                 aria-haspopup="menu"
                 aria-expanded={exportMenuOpen}
-                onClick={() => setExportMenuOpen((prev) => !prev)}
+                onClick={() => {
+                  setReportsMenuOpen(false);
+                  setExportMenuOpen((prev) => !prev);
+                }}
                 className="inline-flex min-h-[52px] md:min-h-[40px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 md:py-1.5 text-[16px] md:text-sm font-semibold text-slate-800 shadow-sm lg:shadow-none hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed transition whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
               >
                 <Download className="h-4 w-4 text-slate-600" />
@@ -567,6 +804,47 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
                     className="flex w-full min-h-[44px] md:min-h-[38px] items-center px-3.5 py-2 text-left text-[15px] md:text-sm font-medium text-slate-800 hover:bg-slate-50 focus-visible:outline-none focus-visible:bg-emerald-50"
                   >
                     {t.exportExcelOption}
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="relative" ref={reportsMenuRef}>
+              <button
+                type="button"
+                disabled={filteredStudents.length === 0 || generatingReport}
+                aria-haspopup="menu"
+                aria-expanded={reportsMenuOpen}
+                onClick={() => {
+                  setExportMenuOpen(false);
+                  setReportsMenuOpen((prev) => !prev);
+                }}
+                className="inline-flex min-h-[52px] md:min-h-[40px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 md:py-1.5 text-[16px] md:text-sm font-semibold text-slate-800 shadow-sm lg:shadow-none hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed transition whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+              >
+                <FileText className="h-4 w-4 text-slate-600" />
+                <span>{t.reportsButtonLabel}</span>
+                <ChevronDown className="h-4 w-4 text-slate-500" />
+              </button>
+              {reportsMenuOpen && (
+                <div
+                  role="menu"
+                  className="absolute right-0 mt-1.5 w-60 z-30 rounded-xl border border-slate-200 bg-white py-1 shadow-lg"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => void handlePrintDuesReport()}
+                    className="flex w-full min-h-[44px] md:min-h-[38px] items-center px-3.5 py-2 text-left text-[15px] md:text-sm font-medium text-slate-800 hover:bg-slate-50 focus-visible:outline-none focus-visible:bg-emerald-50"
+                  >
+                    {t.reportDuesPdfOption}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => void handlePrintMonthSheet()}
+                    className="flex w-full min-h-[44px] md:min-h-[38px] items-center px-3.5 py-2 text-left text-[15px] md:text-sm font-medium text-slate-800 hover:bg-slate-50 focus-visible:outline-none focus-visible:bg-emerald-50"
+                  >
+                    {t.reportMonthSheetPdfOption}
                   </button>
                 </div>
               )}

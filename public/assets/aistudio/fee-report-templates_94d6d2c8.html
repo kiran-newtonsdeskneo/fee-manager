@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fee Manager – PDF report templates</title>
+<!--
+HOW TO TEST: open this file in Chrome, press Ctrl+P (Print), destination "Save as PDF", margins "Default", turn ON "Background graphics".
+Page 1 is the Dues Report (A4 portrait), page 2 is the Month-wise Fee Sheet (A4 landscape).
+
+FONTS: Inter (Latin, digits, rupee sign) and Noto Sans Bengali (Bengali). Both are free (SIL OFL).
+In the app, bundle them locally so the report also works offline:  npm i @fontsource/inter @fontsource/noto-sans-bengali
+(this file loads them from Google Fonts only to make testing easy.)
+
+DATA SLOTS the app must fill (everything else is fixed markup):
+  institute name, class name, "as of" date, generated date
+  Dues report: summary numbers + one <tr> per student with dues + total
+  Month sheet: month header cells, one <tr> per student, per-month cell = tick / Due pill / dash, totals
+ALWAYS HTML-escape names and notes before inserting them.
+-->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Bengali:wght@400;500;600;700&display=swap">
+<style>
+:root{--ink:#1B2430;--muted:#5B6675;--line:#DDE3EA;--soft:#E8EDF2;--head:#F2F5F8;--brand:#0B7A5A;--due:#B3261E;--due-bg:#FDECEA}
+*{box-sizing:border-box}
+html{font-family:Inter,"Noto Sans Bengali",Arial,sans-serif;color:var(--ink);font-size:10.5pt;line-height:1.4;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{margin:0;background:#fff}
+@page dues{size:A4 portrait;margin:14mm 14mm 18mm;@bottom-left{content:"Generated on 19-12-2026 from Fee Manager";font:8pt Inter,Arial,sans-serif;color:#5B6675}@bottom-right{content:"Page " counter(page) " of " counter(pages);font:8pt Inter,Arial,sans-serif;color:#5B6675}}
+@page sheet{size:A4 landscape;margin:12mm 14mm 16mm;@bottom-left{content:"Generated on 19-12-2026 from Fee Manager - payments are applied to the oldest month first";font:8pt Inter,Arial,sans-serif;color:#5B6675}@bottom-right{content:"Page " counter(page) " of " counter(pages);font:8pt Inter,Arial,sans-serif;color:#5B6675}}
+.report.dues{page:dues}
+.report.sheet{page:sheet}
+.report{break-after:page}
+.report:last-child{break-after:auto}
+@media screen{body{background:#E9EDF1;padding:24px}.report{background:#fff;margin:0 auto 24px;padding:14mm;box-shadow:0 2px 12px rgba(0,0,0,.12)}.report.dues{width:210mm}.report.sheet{width:297mm}}
+.hd{display:flex;justify-content:space-between;align-items:flex-end;padding-bottom:12px;border-bottom:3px solid var(--brand);margin-bottom:16px}
+.inst{font-size:16pt;font-weight:700}
+.sub{font-size:9.5pt;color:var(--muted)}
+h1{margin:0;font-size:20pt;font-weight:700;text-align:right}
+.meta{font-size:9.5pt;color:var(--muted);text-align:right;margin-top:3px}
+.cards{display:flex;gap:10px;margin-bottom:16px}
+.card{flex:1;border:1px solid var(--line);border-radius:8px;padding:12px 14px;break-inside:avoid}
+.card .lb{font-size:9pt;color:var(--muted)}
+.card .v{font-size:19pt;font-weight:700;margin-top:2px}
+.card .v small{font-size:10pt;font-weight:500;color:var(--muted)}
+.card.alert{border-color:#F0C4C0;background:#FDF3F2}
+.card.alert .lb,.card.alert .v{color:var(--due)}
+.card.alert .lb{font-weight:600}
+h2{font-size:11.5pt;font-weight:600;margin:0 0 8px}
+.t{width:100%;border-collapse:separate;border-spacing:0;border:1px solid var(--line);border-radius:8px;overflow:clip;font-size:10.5pt}
+.t thead{display:table-header-group}
+.t tfoot{display:table-row-group}
+.t tr{break-inside:avoid}
+.t th,.t td{padding:9px 10px;text-align:left;border-bottom:1px solid var(--soft);font-weight:400}
+.t thead th{background:var(--head);color:var(--muted);font-size:8.5pt;font-weight:600;letter-spacing:.04em;text-transform:uppercase;border-bottom:1px solid var(--line)}
+.t tbody th{font-weight:600}
+.t tbody tr:last-child th,.t tbody tr:last-child td{border-bottom:0}
+.t tfoot td{background:var(--head);font-weight:700;border-bottom:0;border-top:1px solid var(--line)}
+.num{text-align:right!important}
+.c{text-align:center!important}
+.muted{color:var(--muted)}
+.old{color:var(--due);font-weight:600}
+.due-amt{color:var(--due);font-weight:700}
+.ok-amt{color:var(--brand);font-weight:600}
+.pill{display:inline-block;background:var(--due-bg);color:var(--due);font-weight:600;font-size:8.5pt;padding:2px 8px;border-radius:999px}
+.tick{vertical-align:middle}
+.note{font-size:9.5pt;color:var(--muted);margin-top:12px}
+.legend{display:flex;gap:18px;align-items:center;font-size:9.5pt;color:var(--muted);margin-top:12px}
+.legend .right{margin-left:auto}
+</style>
+</head>
+<body>
+
+<section class="report dues">
+<div class="hd">
+<div><div class="inst">Newton's Desk</div><div class="sub">Fee Manager</div></div>
+<div><h1>Dues Report</h1><div class="meta">Class NMMSE 2026 &middot; As of 19-12-2026</div></div>
+</div>
+<div class="cards">
+<div class="card"><div class="lb">Students with dues</div><div class="v">5 <small>of 7</small></div></div>
+<div class="card"><div class="lb">Total billed / collected</div><div class="v">&#8377;18,500 <small>/ &#8377;14,500</small></div></div>
+<div class="card alert"><div class="lb">Total due</div><div class="v">&#8377;4,000</div></div>
+</div>
+<h2>Pending dues, highest first</h2>
+<table class="t">
+<thead><tr><th scope="col" style="width:11%">Roll</th><th scope="col" style="width:24%">Student</th><th scope="col" style="width:25%">Unpaid months</th><th scope="col" style="width:22%">Last payment</th><th scope="col" class="num" style="width:18%">Due</th></tr></thead>
+<tbody>
+<tr><td class="muted">1002</td><th scope="row">Munna</th><td>Oct, Nov</td><td class="">18-12-2026</td><td class="num due-amt">&#8377;1,000</td></tr>
+<tr><td class="muted">1003</td><th scope="row">Arpita</th><td>Oct, Nov</td><td class="old">19-07-2026</td><td class="num due-amt">&#8377;1,000</td></tr>
+<tr><td class="muted">1007</td><th scope="row">Partha</th><td>Oct, Nov</td><td class="">16-12-2026</td><td class="num due-amt">&#8377;1,000</td></tr>
+<tr><td class="muted">1001</td><th scope="row">Joyshree</th><td>Nov</td><td class="">18-12-2026</td><td class="num due-amt">&#8377;500</td></tr>
+<tr><td class="muted">1006</td><th scope="row">Rama</th><td>Nov</td><td class="">18-12-2026</td><td class="num due-amt">&#8377;500</td></tr>
+</tbody>
+<tfoot><tr><td><br></td><td>Total</td><td><br></td><td><br></td><td class="num due-amt">&#8377;4,000</td></tr></tfoot>
+</table>
+<div class="note">Fully paid: <b style="color:var(--brand)">Boni, Sonali</b>. A last-payment date in red means no payment for over 30 days.</div>
+</section>
+
+<section class="report sheet">
+<div class="hd">
+<div><div class="inst">Newton's Desk</div><div class="sub">Fee Manager</div></div>
+<div><h1>Month-wise Fee Sheet</h1><div class="meta">Class NMMSE 2026 &middot; All students &middot; As of 19-12-2026</div></div>
+</div>
+<table class="t">
+<thead><tr><th scope="col" style="width:7%">Roll</th><th scope="col" style="width:15%">Student</th><th scope="col" class="c" style="width:8%">Apr</th><th scope="col" class="c" style="width:8%">May</th><th scope="col" class="c" style="width:8%">Jul</th><th scope="col" class="c" style="width:8%">Aug</th><th scope="col" class="c" style="width:8%">Oct</th><th scope="col" class="c" style="width:8%">Nov</th><th scope="col" class="num" style="width:10%">Billed</th><th scope="col" class="num" style="width:10%">Paid</th><th scope="col" class="num" style="width:10%">Due</th></tr></thead>
+<tbody>
+<tr><td class="muted">1001</td><th scope="row">Joyshree</th><td class="c"><svg class="tick" viewBox="0 0 16 16" width="15" height="15" role="img" aria-label="Paid"><path d="M3 8.5l3.2 3.2L13 5" fill="none" stroke="#0B7A5A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></td><td class="c"><svg class="tick" viewBox="0 0 16 16" width="15" height="15" role="img" aria-label="Paid"><path d="M3 8.5l3.2 3.2L13 5" fill="none" stroke="#0B7A5A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></td><td class="c"><svg class="tick" viewBox="0 0 16 16" width="15" height="15" role="img" aria-label="Paid"><path d="M3 8.5l3.2 3.2L13 5" fill="none" stroke="#0B7A5A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></td><td class="c"><svg class="tick" viewBox="0 0 16 16" width="15" height="15" role="img" aria-label="Paid"><path d="M3 8.5l3.2 3.2L13 5" fill="none" stroke="#0B7A5A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></td><td class="c"><span class="muted">&mdash;</span></td><td class="c"><span class="pill">Due</span></td><td class="num">&#8377;2,500</td><td class="num">&#8377;2,000</td><td class="num due-amt">&#8377;500</td></tr>
+<tr><td class="muted">1002</td><th scope="row">Munna</th><td class="c"><svg class="tick" viewBox="0 0 16 16" width="15" height="15" role="img" aria-label="Paid"><path d="M3 8.5l3.2 3.2L13 5" fill="none" stroke="#0B7A5A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></td><td class="c"><svg class="tick" viewBox="0 0 16 16" width="15" height="15" role="img" aria-label="Paid"><path d="M3 8.5l3.2 3.2L13 5" fill="none" stroke="#0B7A5A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></td><td class="c"><svg class="tick" viewBox="0 0 16 16" width="15" height="15" role="img" aria-label="Paid"><path d="M3 8.5l3.2 3.2L13 5" fill="none" stroke="#0B7A5A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></td><td class="c"><svg class="tick" viewBox="0 0 16 16" width="15" height="15" role="img" aria-label="Paid"><path d="M3 8.5l3.2 3.2L13 5" fill="none" stroke="#0B7A5A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></td><td class="c"><span class="pill">Due</span></td><td class="c"><span class="pill">Due</span></td><td class="num">&#8377;3,000</td><td class="num">&#8377;2,000</td><td class="num due-amt">&#8377;1,000</td></tr>
+<tr><td class="muted">1003</td><th scope="row">Arpita</th><td class="c"><svg class="tick" viewBox="0 0 16 16" width="15" height="15" role="img" aria-label="Paid"><path d="M3 8.5l3.2 3.2L13 5" fill="none" stroke="#0B7A5A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></td><td class="c"><svg class="tick" viewBox="0 0 16 16" width="15" height="15" role="img" aria-label="Paid"><path d="M3 8.5l3.2 3.2L13 5" fill="none" stroke="#0B7A5A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></td><td class="c"><svg class="tick" viewBox="0 0 16 16" width="15" height="15" role="img" aria-label="Paid"><path d="M3 8.5l3.2 3.2L13 5" fill="none" stroke="#0B7A5A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></td><td class="c"><svg class="tick" viewBox="0 0 16 16" width="15" height="15" role="img" aria-label="Paid"><path d="M3 8.5l3.2 3.2L13 5" fill="none" stroke="#0B7A5A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></td><td class="c"><span class="pill">Due</span></td><td class="c"><span class="pill">Due</span></td><td class="num">&#8377;3,000</td><td class="num">&#8377;2,000</td><td class="num due-amt">&#8377;1,000</td></tr>
+<tr><td class="muted">1005</td><th scope="row">Boni</th><td class="c"><svg class="tick" viewBox="0 0 16 16" width="15" height="15" role="img" aria-label="Paid"><path d="M3 8.5l3.2 3.2L13 5" fill="none" stroke="#0B7A5A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></td><td class="c"><svg class="tick" viewBox="0 0 16 16" width="15" height="15" role="img" aria-label="Paid"><path d="M3 8.5l3.2 3.2L13 5" fill="none" stroke="#0B7A5A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></td><td class="c"><svg class="tick" viewBox="0 0 16 16" width="15" height="15" role="img" aria-label="Paid"><path d="M3 8.5l3.2 3.2L13 5" fill="none" stroke="#0B7A5A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></td><td class="c"><svg class="tick" viewBox="0 0 16 16" width="15" height="15" role="img" aria-label="Paid"><path d="M3 8.5l3.2 3.2L13 5" fill="none" stroke="#0B7A5A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></td><td class="c"><svg class="tick" viewBox="0 0 16 16" width="15" height="15" role="img" aria-label="Paid"><path d="M3 8.5l3.2 3.2L13 5" fill="none" stroke="#0B7A5A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></td><td class="c"><svg class="tick" viewBox="0 0 16 16" width="15" height="15" role="img" aria-label="Paid"><path d="M3 8.5l3.2 3.2L13 5" fill="none" stroke="#0B7A5A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></td><td class="num">&#8377;3,000</td><td class="num">&#8377;3,000</td><td class="num ok-amt">&#8377;0</td></tr>
+<tr><td class="muted">1006</td><th scope="row">Rama</th><td class="c"><svg class="tick" viewBox="0 0 16 16" width="15" height="15" role="img" aria-label="Paid"><path d="M3 8.5l3.2 3.2L13 5" fill="none" stroke="#0B7A5A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></td><td class="c"><svg class="tick" viewBox="0 0 16 16" width="15" height="15" role="img" aria-label="Paid"><path d="M3 8.5l3.2 3.2L13 5" fill="none" stroke="#0B7A5A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></td><td class="c"><svg class="tick" viewBox="0 0 16 16" width="15" height="15" role="img" aria-label="Paid"><path d="M3 8.5l3.2 3.2L13 5" fill="none" stroke="#0B7A5A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></td><td class="c"><svg class="tick" viewBox="0 0 16 16" width="15" height="15" role="img" aria-label="Paid"><path d="M3 8.5l3.2 3.2L13 5" fill="none" stroke="#0B7A5A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></td><td class="c"><svg class="tick" viewBox="0 0 16 16" width="15" height="15" role="img" aria-label="Paid"><path d="M3 8.5l3.2 3.2L13 5" fill="none" stroke="#0B7A5A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></td><td class="c"><span class="pill">Due</span></td><td class="num">&#8377;3,000</td><td class="num">&#8377;2,500</td><td class="num due-amt">&#8377;500</td></tr>
+<tr><td class="muted">1007</td><th scope="row">Partha</th><td class="c"><svg class="tick" viewBox="0 0 16 16" width="15" height="15" role="img" aria-label="Paid"><path d="M3 8.5l3.2 3.2L13 5" fill="none" stroke="#0B7A5A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></td><td class="c"><svg class="tick" viewBox="0 0 16 16" width="15" height="15" role="img" aria-label="Paid"><path d="M3 8.5l3.2 3.2L13 5" fill="none" stroke="#0B7A5A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></td><td class="c"><svg class="tick" viewBox="0 0 16 16" width="15" height="15" role="img" aria-label="Paid"><path d="M3 8.5l3.2 3.2L13 5" fill="none" stroke="#0B7A5A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></td><td class="c"><svg class="tick" viewBox="0 0 16 16" width="15" height="15" role="img" aria-label="Paid"><path d="M3 8.5l3.2 3.2L13 5" fill="none" stroke="#0B7A5A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></td><td class="c"><span class="pill">Due</span></td><td class="c"><span class="pill">Due</span></td><td class="num">&#8377;3,000</td><td class="num">&#8377;2,000</td><td class="num due-amt">&#8377;1,000</td></tr>
+<tr><td class="muted">1008</td><th scope="row">Sonali</th><td class="c"><span class="muted">&mdash;</span></td><td class="c"><span class="muted">&mdash;</span></td><td class="c"><span class="muted">&mdash;</span></td><td class="c"><span class="muted">&mdash;</span></td><td class="c"><svg class="tick" viewBox="0 0 16 16" width="15" height="15" role="img" aria-label="Paid"><path d="M3 8.5l3.2 3.2L13 5" fill="none" stroke="#0B7A5A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></td><td class="c"><svg class="tick" viewBox="0 0 16 16" width="15" height="15" role="img" aria-label="Paid"><path d="M3 8.5l3.2 3.2L13 5" fill="none" stroke="#0B7A5A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></td><td class="num">&#8377;1,000</td><td class="num">&#8377;1,000</td><td class="num ok-amt">&#8377;0</td></tr>
+</tbody>
+<tfoot><tr><td><br></td><td>Total</td><td><br></td><td><br></td><td><br></td><td><br></td><td><br></td><td><br></td><td class="num">&#8377;18,500</td><td class="num">&#8377;14,500</td><td class="num due-amt">&#8377;4,000</td></tr></tfoot>
+</table>
+<div class="legend"><span><svg class="tick" viewBox="0 0 16 16" width="15" height="15" role="img" aria-label="Paid"><path d="M3 8.5l3.2 3.2L13 5" fill="none" stroke="#0B7A5A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg> Paid</span><span><span class="pill">Due</span> Not yet paid</span><span><span class="muted">&mdash;</span> No fee that month</span><span class="right">No monthly fee: June, September, December</span></div>
+</section>
+
+</body>
+</html>

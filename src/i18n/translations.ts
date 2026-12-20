@@ -118,6 +118,12 @@ export const translations = {
     exportColLastPayment: 'শেষ পেমেন্ট',
     exportColUnpaidMonths: 'বকেয়া মাসসমূহ',
     exportColUnpaidSelectedMonth: 'নির্বাচিত মাসের বকেয়া',
+    reportsButtonLabel: 'রিপোর্ট',
+    reportDuesPdfOption: 'বকেয়া রিপোর্ট (PDF)',
+    reportMonthSheetPdfOption: 'মাসভিত্তিক ফি শিট (PDF)',
+    reportSavePdfHintToast: "প্রিন্ট ডায়ালগে 'Save as PDF' নির্বাচন করুন",
+    reportPrintError: 'রিপোর্ট তৈরি করা যায়নি। আবার চেষ্টা করুন।',
+    allClassesReportLabel: 'সব ক্লাস',
 
     // Student Detail
     studentDetails: 'ছাত্রছাত্রীর তথ্য',
@@ -902,6 +908,12 @@ export const translations = {
     exportColLastPayment: 'Last payment',
     exportColUnpaidMonths: 'Unpaid months',
     exportColUnpaidSelectedMonth: 'Unpaid amount for selected month',
+    reportsButtonLabel: 'Reports',
+    reportDuesPdfOption: 'Dues report (PDF)',
+    reportMonthSheetPdfOption: 'Month-wise fee sheet (PDF)',
+    reportSavePdfHintToast: "Choose 'Save as PDF' in the print dialog",
+    reportPrintError: 'Could not open the print dialog. Please try again.',
+    allClassesReportLabel: 'All classes',
 
     // Student Detail
     studentDetails: 'Student Details',
