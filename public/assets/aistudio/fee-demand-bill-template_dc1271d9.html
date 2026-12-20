@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fee Manager – Demand bill template</title>
+<!--
+HOW TO TEST: open in Chrome, Ctrl+P, destination "Save as PDF", turn ON "Background graphics".
+Page 1 has 3 bills, page 2 has 2 bills (A4 portrait, cut along the dotted lines).
+
+SAME fonts as the other reports: Inter + Noto Sans Bengali (bundled locally in the app; the Google Fonts link here is only for testing).
+
+DATA SLOTS per bill: institute name, class name, bill number, bill date, student name, roll, list of unpaid months with amounts, total payable, "pay by" date.
+Rules: at most 4 table rows per bill. If a student has more than 4 unpaid months, list the oldest 3 and make the 4th row "N more months" with their summed amount.
+Put exactly 3 bills in every <section class="sheet"> (the last sheet may have fewer). ALWAYS HTML-escape names before inserting.
+-->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Bengali:wght@400;500;600;700&display=swap">
+<style>
+:root{--ink:#1B2430;--muted:#5B6675;--line:#DDE3EA;--soft:#E8EDF2;--head:#F2F5F8;--brand:#0B7A5A;--due:#B3261E}
+*{box-sizing:border-box}
+html{font-family:Inter,"Noto Sans Bengali",Arial,sans-serif;color:var(--ink);font-size:10pt;line-height:1.35;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{margin:0;background:#fff}
+@page bills{size:A4 portrait;margin:10mm 12mm 14mm;@bottom-left{content:"Generated on 19-12-2026 from Fee Manager - cut along the dotted lines";font:8pt Inter,Arial,sans-serif;color:#5B6675}@bottom-right{content:"Page " counter(page) " of " counter(pages);font:8pt Inter,Arial,sans-serif;color:#5B6675}}
+.sheet{page:bills;break-after:page}
+.sheet:last-child{break-after:auto}
+@media screen{body{background:#E9EDF1;padding:24px}.sheet{background:#fff;margin:0 auto 24px;padding:10mm 12mm;width:210mm;box-shadow:0 2px 12px rgba(0,0,0,.12)}}
+.bill{height:86mm;border:1px solid var(--ink);border-radius:2mm;padding:4mm 5mm;display:flex;flex-direction:column;gap:2.2mm;break-inside:avoid}
+.cut{border-top:1px dashed #8A94A1;margin:2mm 0}
+.bh{display:flex;justify-content:space-between;align-items:flex-start}
+.inst{font-size:12pt;font-weight:700}.ttl{font-size:11.5pt;font-weight:700}
+.r{text-align:right}.sm{font-size:8.5pt}.muted{color:var(--muted)}
+.who{display:flex;gap:8mm;font-size:10pt}
+.t{width:100%;border-collapse:separate;border-spacing:0;border:1px solid var(--line);border-radius:2mm;overflow:clip;font-size:9.5pt}
+.t th,.t td{padding:4px 8px;text-align:left;border-bottom:1px solid var(--soft);font-weight:400}
+.t thead th{background:var(--head);color:var(--muted);font-size:8pt;font-weight:600;letter-spacing:.04em;text-transform:uppercase;border-bottom:1px solid var(--line)}
+.t tbody tr:last-child td{border-bottom:0}
+.t tfoot td{background:var(--head);font-weight:700;border-bottom:0;border-top:1px solid var(--line)}
+.num{text-align:right!important}.due-amt{color:var(--due);font-weight:700}
+.bf{margin-top:auto;display:flex;justify-content:space-between;align-items:flex-end;font-size:9pt}
+.sig{border-top:1px solid var(--muted);padding-top:2px;width:42mm;text-align:center;color:var(--muted);font-size:8pt}
+</style>
+</head>
+<body>
+
+<section class="sheet"><div class="bill">
+<div class="bh"><div><div class="inst">Newton's Desk</div><div class="muted sm">Class NMMSE 2026</div></div><div class="r"><div class="ttl">Fee Demand Bill</div><div class="muted sm">Bill no. DB-202612-1002 &middot; 20-12-2026</div></div></div>
+<div class="who"><span><span class="muted">Student</span> <b>Munna</b></span><span><span class="muted">Roll</span> <b>1002</b></span></div>
+<table class="t"><thead><tr><th scope="col" style="width:70%">Unpaid month</th><th scope="col" class="num" style="width:30%">Amount</th></tr></thead><tbody><tr><td>Oct 2026</td><td class="num">&#8377;500</td></tr><tr><td>Nov 2026</td><td class="num">&#8377;500</td></tr></tbody><tfoot><tr><td>Total payable</td><td class="num due-amt">&#8377;1,000</td></tr></tfoot></table>
+<div class="bf"><span>Please pay by <b>31-12-2026</b>. Thank you.</span><span class="sig">Received by / sign</span></div>
+</div><div class="cut"></div><div class="bill">
+<div class="bh"><div><div class="inst">Newton's Desk</div><div class="muted sm">Class NMMSE 2026</div></div><div class="r"><div class="ttl">Fee Demand Bill</div><div class="muted sm">Bill no. DB-202612-1003 &middot; 20-12-2026</div></div></div>
+<div class="who"><span><span class="muted">Student</span> <b>Arpita</b></span><span><span class="muted">Roll</span> <b>1003</b></span></div>
+<table class="t"><thead><tr><th scope="col" style="width:70%">Unpaid month</th><th scope="col" class="num" style="width:30%">Amount</th></tr></thead><tbody><tr><td>Oct 2026</td><td class="num">&#8377;500</td></tr><tr><td>Nov 2026</td><td class="num">&#8377;500</td></tr></tbody><tfoot><tr><td>Total payable</td><td class="num due-amt">&#8377;1,000</td></tr></tfoot></table>
+<div class="bf"><span>Please pay by <b>31-12-2026</b>. Thank you.</span><span class="sig">Received by / sign</span></div>
+</div><div class="cut"></div><div class="bill">
+<div class="bh"><div><div class="inst">Newton's Desk</div><div class="muted sm">Class NMMSE 2026</div></div><div class="r"><div class="ttl">Fee Demand Bill</div><div class="muted sm">Bill no. DB-202612-1007 &middot; 20-12-2026</div></div></div>
+<div class="who"><span><span class="muted">Student</span> <b>Partha</b></span><span><span class="muted">Roll</span> <b>1007</b></span></div>
+<table class="t"><thead><tr><th scope="col" style="width:70%">Unpaid month</th><th scope="col" class="num" style="width:30%">Amount</th></tr></thead><tbody><tr><td>Oct 2026</td><td class="num">&#8377;500</td></tr><tr><td>Nov 2026</td><td class="num">&#8377;500</td></tr></tbody><tfoot><tr><td>Total payable</td><td class="num due-amt">&#8377;1,000</td></tr></tfoot></table>
+<div class="bf"><span>Please pay by <b>31-12-2026</b>. Thank you.</span><span class="sig">Received by / sign</span></div>
+</div></section>
+<section class="sheet"><div class="bill">
+<div class="bh"><div><div class="inst">Newton's Desk</div><div class="muted sm">Class NMMSE 2026</div></div><div class="r"><div class="ttl">Fee Demand Bill</div><div class="muted sm">Bill no. DB-202612-1001 &middot; 20-12-2026</div></div></div>
+<div class="who"><span><span class="muted">Student</span> <b>Joyshree</b></span><span><span class="muted">Roll</span> <b>1001</b></span></div>
+<table class="t"><thead><tr><th scope="col" style="width:70%">Unpaid month</th><th scope="col" class="num" style="width:30%">Amount</th></tr></thead><tbody><tr><td>Nov 2026</td><td class="num">&#8377;500</td></tr></tbody><tfoot><tr><td>Total payable</td><td class="num due-amt">&#8377;500</td></tr></tfoot></table>
+<div class="bf"><span>Please pay by <b>31-12-2026</b>. Thank you.</span><span class="sig">Received by / sign</span></div>
+</div><div class="cut"></div><div class="bill">
+<div class="bh"><div><div class="inst">Newton's Desk</div><div class="muted sm">Class NMMSE 2026</div></div><div class="r"><div class="ttl">Fee Demand Bill</div><div class="muted sm">Bill no. DB-202612-1006 &middot; 20-12-2026</div></div></div>
+<div class="who"><span><span class="muted">Student</span> <b>Rama</b></span><span><span class="muted">Roll</span> <b>1006</b></span></div>
+<table class="t"><thead><tr><th scope="col" style="width:70%">Unpaid month</th><th scope="col" class="num" style="width:30%">Amount</th></tr></thead><tbody><tr><td>Nov 2026</td><td class="num">&#8377;500</td></tr></tbody><tfoot><tr><td>Total payable</td><td class="num due-amt">&#8377;500</td></tr></tfoot></table>
+<div class="bf"><span>Please pay by <b>31-12-2026</b>. Thank you.</span><span class="sig">Received by / sign</span></div>
+</div></section>
+</body>
+</html>

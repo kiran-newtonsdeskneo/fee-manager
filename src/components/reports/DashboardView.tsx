@@ -1,13 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import {
-  ArrowLeft,
-  BarChart3,
-  Clock,
-  MessageCircle,
-  Printer,
-  RotateCcw,
-} from 'lucide-react';
+import { ArrowLeft, BarChart3, MessageCircle, Printer } from 'lucide-react';
 import { formatRupees, todayISO, translations } from '../../i18n/translations';
+import { formatFullMonthLabel, formatShortMonthLabel } from '../../reports/feeReportTemplate';
 import {
   AppConfigDoc,
   ChargeDoc,
@@ -20,18 +14,13 @@ import {
 import { buildDueReminderMessageFromTemplate } from '../../utils/messageTemplates';
 import { formatDateDDMMYYYY } from '../../utils/numberToWords';
 import {
-  AgeingBucketKey,
   computeDemandBillForStudent,
   computeOverdueAgeing,
   listMonthsInRange,
   shiftMonthISO,
 } from '../../utils/reportCalculations';
 import { CustomWhatsAppSharePayload } from '../WhatsAppShareModal';
-import {
-  ClassDuesHorizontalChart,
-  FeesVsCollectionChart,
-  MonthCollectionBarChart,
-} from './DashboardCharts';
+import { ClassDuesHorizontalChart, FeesVsCollectionChart } from './DashboardCharts';
 
 interface DashboardViewProps {
   lang: Language;
@@ -45,16 +34,6 @@ interface DashboardViewProps {
   onOpenStudent: (studentId: string) => void;
   onOpenDemandBills: (preselectedIds: string[]) => void;
   onShareWhatsApp: (payload: CustomWhatsAppSharePayload) => void;
-}
-
-function formatShortMonthLabel(yyyyMm: string, lang: Language): string {
-  if (!/^\d{4}-\d{2}$/.test(yyyyMm)) return yyyyMm;
-  const [yStr, mStr] = yyyyMm.split('-');
-  const d = new Date(Number(yStr), Number(mStr) - 1, 1);
-  if (Number.isNaN(d.getTime())) return yyyyMm;
-  return d.toLocaleDateString(lang === 'bn' ? 'bn-BD' : 'en-IN', {
-    month: 'short',
-  });
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
@@ -74,9 +53,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const today = todayISO();
   const currentMonth = today.slice(0, 7);
 
-  const [fromMonth, setFromMonth] = useState(() => shiftMonthISO(currentMonth, -5));
-  const [toMonth, setToMonth] = useState(() => currentMonth);
   const [classFilter, setClassFilter] = useState<string>('all');
+  const [selectedMonth, setSelectedMonth] = useState<string>(() => currentMonth);
 
   const activeClasses = useMemo(
     () => classes.filter((c) => c.active).sort((a, b) => a.name.localeCompare(b.name)),
@@ -88,12 +66,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     classes.forEach((c) => map.set(c.id, c));
     return map;
   }, [classes]);
-
-  const months = useMemo(() => {
-    const safeFrom = fromMonth && toMonth && fromMonth > toMonth ? toMonth : fromMonth;
-    const list = listMonthsInRange(safeFrom, toMonth);
-    return list.length > 0 ? list : [currentMonth];
-  }, [fromMonth, toMonth, currentMonth]);
 
   const filteredStudents = useMemo(
     () =>
@@ -117,7 +89,63 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     [charges, classFilter]
   );
 
-  const monthlyChartsData = useMemo(() => {
+  // Build available month options from charges, payments, noFeeMonths, and currentMonth
+  const availableMonths = useMemo(() => {
+    const set = new Set<string>();
+    set.add(currentMonth);
+    set.add(selectedMonth);
+    charges.forEach((c) => {
+      if (!c.voided && c.month && /^\d{4}-\d{2}$/.test(c.month)) {
+        set.add(c.month);
+      }
+    });
+    payments.forEach((p) => {
+      if (!p.voided && p.paidOn && /^\d{4}-\d{2}/.test(p.paidOn)) {
+        set.add(p.paidOn.slice(0, 7));
+      }
+    });
+    activeClasses.forEach((cls) => {
+      cls.noFeeMonths?.forEach((m) => {
+        if (/^\d{4}-\d{2}$/.test(m)) set.add(m);
+      });
+    });
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [charges, payments, activeClasses, currentMonth, selectedMonth]);
+
+  // Chart months: from first month with any charge or payment up to selectedMonth (max 12 months)
+  const chartMonths = useMemo(() => {
+    const candidates: string[] = [];
+    filteredCharges.forEach((c) => {
+      if (
+        c.type === 'monthly' &&
+        c.month &&
+        c.amount > 0 &&
+        /^\d{4}-\d{2}$/.test(c.month) &&
+        c.month <= selectedMonth
+      ) {
+        candidates.push(c.month);
+      }
+    });
+    filteredPayments.forEach((p) => {
+      if (p.paidOn && p.paidOn.length >= 7) {
+        const m = p.paidOn.slice(0, 7);
+        if (/^\d{4}-\d{2}$/.test(m) && m <= selectedMonth) {
+          candidates.push(m);
+        }
+      }
+    });
+
+    if (candidates.length === 0) return [selectedMonth];
+    candidates.sort();
+    const earliest = candidates[0];
+    const earliestAllowed = shiftMonthISO(selectedMonth, -11);
+    const startMonth = earliest < earliestAllowed ? earliestAllowed : earliest;
+    const list = listMonthsInRange(startMonth, selectedMonth);
+    return list.length > 0 ? list : [selectedMonth];
+  }, [filteredCharges, filteredPayments, selectedMonth]);
+
+  // Fees vs collection monthly bars
+  const feesVsCollection = useMemo(() => {
     const collectedByMonth = new Map<string, number>();
     filteredPayments.forEach((p) => {
       const m = p.paidOn ? p.paidOn.slice(0, 7) : '';
@@ -131,26 +159,81 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       feesByMonth.set(c.month, (feesByMonth.get(c.month) ?? 0) + Math.round(c.amount));
     });
 
-    const collectionBars = months.map((m) => ({
+    return chartMonths.map((m) => ({
       month: m,
-      label: formatShortMonthLabel(m, lang),
-      amount: collectedByMonth.get(m) ?? 0,
-      isCurrent: m === currentMonth,
-    }));
-
-    const feesVsCollection = months.map((m) => ({
-      month: m,
-      label: formatShortMonthLabel(m, lang),
+      label: formatShortMonthLabel(m, lang, false),
       fees: feesByMonth.get(m) ?? 0,
       collected: collectedByMonth.get(m) ?? 0,
-      isCurrent: m === currentMonth,
+      isCurrent: m === selectedMonth,
     }));
+  }, [chartMonths, filteredPayments, filteredCharges, lang, selectedMonth]);
 
-    return { collectionBars, feesVsCollection };
-  }, [months, filteredPayments, filteredCharges, lang, currentMonth]);
+  // KPI metrics
+  const kpis = useMemo(() => {
+    // 1. Collected this month (same rule as collectedByMonth)
+    let collectedThisMonth = 0;
+    let paymentCountThisMonth = 0;
+    filteredPayments.forEach((p) => {
+      const m = p.paidOn ? p.paidOn.slice(0, 7) : '';
+      if (m !== selectedMonth) return;
+      collectedThisMonth += Math.max(0, Math.round(p.amount));
+      paymentCountThisMonth += 1;
+    });
+
+    // 2. Billed this month (same rule as feesByMonth: type === 'monthly' && month && amount > 0)
+    let billedThisMonth = 0;
+    const billedStudentIds = new Set<string>();
+    filteredCharges.forEach((c) => {
+      if (c.type !== 'monthly' || c.month !== selectedMonth || c.amount <= 0) return;
+      billedThisMonth += Math.round(c.amount);
+      if (c.studentId) billedStudentIds.add(c.studentId);
+    });
+
+    const isNoFeeMonth =
+      classFilter === 'all'
+        ? activeClasses.length > 0 &&
+          activeClasses.every((cls) => cls.noFeeMonths?.includes(selectedMonth))
+        : Boolean(classMap.get(classFilter)?.noFeeMonths?.includes(selectedMonth));
+
+    // 3. Collection rate, all time (total non-voided payments / total non-voided charges)
+    const allTimeCollected = filteredPayments.reduce(
+      (sum, p) => sum + Math.max(0, Math.round(p.amount)),
+      0
+    );
+    const allTimeCharged = filteredCharges.reduce((sum, c) => sum + Math.round(c.amount), 0);
+    const collectionRatePct =
+      allTimeCharged > 0 ? Math.round((allTimeCollected / allTimeCharged) * 100) : null;
+
+    // 4. Total dues (sum of positive balances; never subtract advances)
+    let totalDues = 0;
+    let dueStudentCount = 0;
+    filteredStudents.forEach((stu) => {
+      if (stu.balance > 0) {
+        totalDues += Math.round(stu.balance);
+        dueStudentCount += 1;
+      }
+    });
+
+    return {
+      collectedThisMonth,
+      paymentCountThisMonth,
+      billedThisMonth,
+      billedStudentCount: billedStudentIds.size,
+      isNoFeeMonth,
+      allTimeCollected,
+      allTimeCharged,
+      collectionRatePct,
+      totalDues,
+      dueStudentCount,
+      totalStudentsCount: filteredStudents.length,
+    };
+  }, [filteredPayments, filteredCharges, filteredStudents, selectedMonth, classFilter, activeClasses, classMap]);
 
   const classDuesComparison = useMemo(() => {
-    const map = new Map<string, { classId: string; className: string; studentCount: number; totalDue: number }>();
+    const map = new Map<
+      string,
+      { classId: string; className: string; studentCount: number; totalDue: number }
+    >();
     filteredStudents.forEach((stu) => {
       if (stu.balance <= 0) return;
       const clsName = classMap.get(stu.classId)?.name || '-';
@@ -179,6 +262,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       .slice(0, 10);
   }, [filteredStudents]);
 
+  // Keep computeOverdueAgeing calculation completely unchanged
   const ageing = useMemo(
     () =>
       computeOverdueAgeing({
@@ -191,25 +275,78 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     [filteredStudents, filteredCharges, filteredPayments, classes, today]
   );
 
+  // Combine 61-90 and 90+ buckets purely for presentation
+  const ageingRows = useMemo(() => {
+    const b0 = ageing.buckets.find((b) => b.key === '0-30') ?? {
+      studentCount: 0,
+      totalDue: 0,
+    };
+    const b31 = ageing.buckets.find((b) => b.key === '31-60') ?? {
+      studentCount: 0,
+      totalDue: 0,
+    };
+    const b61 = ageing.buckets.find((b) => b.key === '61-90') ?? {
+      studentCount: 0,
+      totalDue: 0,
+    };
+    const b90 = ageing.buckets.find((b) => b.key === '90+') ?? {
+      studentCount: 0,
+      totalDue: 0,
+    };
+
+    const rows = [
+      {
+        key: '0-30',
+        label: t.dashboardBucket0to30,
+        totalDue: b0.totalDue,
+        studentCount: b0.studentCount,
+        barColor: '#9AA5B1',
+      },
+      {
+        key: '31-60',
+        label: t.dashboardBucket31to60,
+        totalDue: b31.totalDue,
+        studentCount: b31.studentCount,
+        barColor: '#C77700',
+      },
+      {
+        key: '61+',
+        label: t.dashboardBucket61Plus,
+        totalDue: b61.totalDue + b90.totalDue,
+        studentCount: b61.studentCount + b90.studentCount,
+        barColor: '#B3261E',
+      },
+    ];
+
+    const maxBucketDue = Math.max(1, ...rows.map((r) => r.totalDue));
+    const totalOverdue = rows.reduce((sum, r) => sum + r.totalDue, 0);
+
+    return { rows, maxBucketDue, totalOverdue };
+  }, [ageing.buckets, t.dashboardBucket0to30, t.dashboardBucket31to60, t.dashboardBucket61Plus]);
+
+  // Preserve existing permission rule exactly
   if (role !== 'admin') return null;
 
   const hasAnyChartOrDuesData =
-    monthlyChartsData.collectionBars.some((b) => b.amount > 0) ||
-    monthlyChartsData.feesVsCollection.some((b) => b.fees > 0 || b.collected > 0) ||
-    top10Dues.length > 0;
+    feesVsCollection.some((b) => b.fees > 0 || b.collected > 0) ||
+    top10Dues.length > 0 ||
+    kpis.allTimeCharged > 0 ||
+    kpis.allTimeCollected > 0;
 
-  const bucketLabel = (key: AgeingBucketKey): string => {
-    switch (key) {
-      case '0-30':
-        return t.dashboardBucket0to30;
-      case '31-60':
-        return t.dashboardBucket31to60;
-      case '61-90':
-        return t.dashboardBucket61to90;
-      case '90+':
-        return t.dashboardBucket90Plus;
-    }
-  };
+  const studentWord = (count: number) =>
+    count === 1 ? t.dashboardStudentOneSuffix : t.dashboardStudentsSuffix;
+
+  const paymentsCountLabel =
+    kpis.paymentCountThisMonth === 1
+      ? t.dashboardPaymentsCountOne
+      : t.dashboardPaymentsCount.replace('{count}', String(kpis.paymentCountThisMonth));
+
+  const billedSubtext =
+    kpis.isNoFeeMonth && kpis.billedThisMonth === 0
+      ? t.dashboardFeeFreeMonth
+      : kpis.billedStudentCount === 1
+        ? t.dashboardStudentsBilledCountOne
+        : t.dashboardStudentsBilledCount.replace('{count}', String(kpis.billedStudentCount));
 
   const handleSendReminder = (student: StudentDoc) => {
     const bill = computeDemandBillForStudent({
@@ -237,70 +374,43 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   };
 
   return (
-    <div className="space-y-5 pb-6">
-      <div className="flex items-center gap-3">
+    <div className="space-y-4 pb-6 text-[#1B2430]">
+      {/* Back button */}
+      <div>
         <button
           type="button"
           onClick={onBack}
-          className="inline-flex min-h-[52px] md:min-h-[44px] items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-[17px] md:text-base font-semibold text-slate-700 shadow-sm hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+          className="inline-flex min-h-[44px] items-center gap-2 rounded-[10px] border border-[#DDE3EA] bg-white px-3.5 py-2 text-[15px] md:text-sm font-semibold text-[#1B2430] hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B7A5A]"
         >
-          <ArrowLeft className="h-5 w-5" />
+          <ArrowLeft className="h-4 w-4" />
           <span>{t.backButton}</span>
         </button>
-        <h2 className="truncate text-[22px] md:text-xl font-bold text-slate-900">
-          {t.reportsDashboardTitle}
-        </h2>
       </div>
 
-      {/* Filters */}
-      <section className="rounded-2xl border border-slate-100 bg-white p-4 md:p-5 shadow-sm space-y-3">
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-4 md:items-end">
-          <div>
-            <label
-              htmlFor="dash-from"
-              className="block text-[17px] md:text-sm font-semibold text-slate-800"
-            >
-              {t.dashboardFromMonth}
-            </label>
-            <input
-              id="dash-from"
-              type="month"
-              value={fromMonth}
-              max={toMonth || currentMonth}
-              onChange={(e) => setFromMonth(e.target.value)}
-              className="mt-1.5 w-full min-h-[52px] md:min-h-[44px] rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-[17px] md:text-base text-slate-900 tabular-nums focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
-            />
-          </div>
+      {/* 1. Top row: Title / subtitle + Class & Month selects */}
+      <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+        <div className="min-w-0">
+          <h2 className="text-[24px] md:text-[22px] font-bold tracking-tight text-[#1B2430]">
+            {t.reportsDashboardTitle}
+          </h2>
+          <p className="mt-0.5 text-[15px] md:text-sm text-[#5B6675]">
+            {t.reportsDashboardDesc}
+          </p>
+        </div>
 
-          <div>
-            <label
-              htmlFor="dash-to"
-              className="block text-[17px] md:text-sm font-semibold text-slate-800"
-            >
-              {t.dashboardToMonth}
-            </label>
-            <input
-              id="dash-to"
-              type="month"
-              value={toMonth}
-              min={fromMonth}
-              onChange={(e) => setToMonth(e.target.value)}
-              className="mt-1.5 w-full min-h-[52px] md:min-h-[44px] rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-[17px] md:text-base text-slate-900 tabular-nums focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
-            />
-          </div>
-
-          <div>
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-end">
+          <div className="min-w-[160px]">
             <label
               htmlFor="dash-class"
-              className="block text-[17px] md:text-sm font-semibold text-slate-800"
+              className="block text-[13px] md:text-xs font-semibold text-[#5B6675]"
             >
-              {t.dashboardFilterClass}
+              {t.classLabel}
             </label>
             <select
               id="dash-class"
               value={classFilter}
               onChange={(e) => setClassFilter(e.target.value)}
-              className="mt-1.5 w-full min-h-[52px] md:min-h-[44px] rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-[17px] md:text-base text-slate-900 focus:border-[#00C896] focus:outline-none focus:ring-2 focus:ring-[#00C896]/25"
+              className="mt-1 w-full min-h-[44px] rounded-[10px] border border-[#DDE3EA] bg-white px-3 py-2 text-[15px] md:text-sm font-medium text-[#1B2430] focus:border-[#0B7A5A] focus:outline-none focus:ring-2 focus:ring-[#0B7A5A]/20"
             >
               <option value="all">{t.allClasses}</option>
               {activeClasses.map((cls) => (
@@ -311,49 +421,173 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </select>
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              setFromMonth(shiftMonthISO(currentMonth, -5));
-              setToMonth(currentMonth);
-              setClassFilter('all');
-            }}
-            className="inline-flex w-full md:w-auto min-h-[52px] md:min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-[17px] md:text-sm font-semibold text-slate-700 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
-          >
-            <RotateCcw className="h-4 w-4 shrink-0" />
-            <span>{t.dashboardLast6MonthsBtn}</span>
-          </button>
+          <div className="min-w-[165px]">
+            <label
+              htmlFor="dash-month"
+              className="block text-[13px] md:text-xs font-semibold text-[#5B6675]"
+            >
+              {t.dashboardMonthLabel}
+            </label>
+            <select
+              id="dash-month"
+              value={selectedMonth}
+              onChange={(e) => setSelectedMonth(e.target.value)}
+              className="mt-1 w-full min-h-[44px] rounded-[10px] border border-[#DDE3EA] bg-white px-3 py-2 text-[15px] md:text-sm font-medium text-[#1B2430] tabular-nums focus:border-[#0B7A5A] focus:outline-none focus:ring-2 focus:ring-[#0B7A5A]/20"
+            >
+              {availableMonths.map((m) => (
+                <option key={m} value={m}>
+                  {formatFullMonthLabel(m, lang)}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
-      </section>
+      </div>
+
+      {/* 2. KPI Cards (4 equal in one row; 2 columns on mobile) */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {/* Collected this month */}
+        <div className="rounded-[10px] border border-[#DDE3EA] bg-white p-3.5 md:p-4">
+          <p className="text-[13px] md:text-xs font-medium text-[#5B6675]">
+            {t.dashboardCollectedThisMonthLabel}
+          </p>
+          <p className="mt-1.5 text-[22px] md:text-[24px] font-bold leading-tight text-[#1B2430] tabular-nums">
+            {formatRupees(kpis.collectedThisMonth)}
+          </p>
+          <p className="mt-1 text-[13px] md:text-xs text-[#5B6675] tabular-nums">
+            {paymentsCountLabel}
+          </p>
+        </div>
+
+        {/* Billed this month */}
+        <div className="rounded-[10px] border border-[#DDE3EA] bg-white p-3.5 md:p-4">
+          <p className="text-[13px] md:text-xs font-medium text-[#5B6675]">
+            {t.dashboardBilledThisMonthLabel}
+          </p>
+          <p className="mt-1.5 text-[22px] md:text-[24px] font-bold leading-tight text-[#1B2430] tabular-nums">
+            {formatRupees(kpis.billedThisMonth)}
+          </p>
+          <p className="mt-1 text-[13px] md:text-xs text-[#5B6675] tabular-nums">
+            {billedSubtext}
+          </p>
+        </div>
+
+        {/* Collection rate, all time */}
+        <div className="rounded-[10px] border border-[#DDE3EA] bg-white p-3.5 md:p-4">
+          <p className="text-[13px] md:text-xs font-medium text-[#5B6675]">
+            {t.dashboardCollectionRateLabel}
+          </p>
+          <p className="mt-1.5 text-[22px] md:text-[24px] font-bold leading-tight text-[#1B2430] tabular-nums">
+            {kpis.collectionRatePct === null ? '—' : `${kpis.collectionRatePct}%`}
+          </p>
+          <p className="mt-1 text-[13px] md:text-xs text-[#5B6675] tabular-nums">
+            {t.dashboardAmountOfTotal
+              .replace('{collected}', formatRupees(kpis.allTimeCollected))
+              .replace('{total}', formatRupees(kpis.allTimeCharged))}
+          </p>
+        </div>
+
+        {/* Total dues */}
+        <div className="rounded-[10px] border border-[#F0C4C0] bg-[#FDF3F2] p-3.5 md:p-4">
+          <p className="text-[13px] md:text-xs font-medium text-[#B3261E]">
+            {t.dashboardTotalDuesLabel}
+          </p>
+          <p className="mt-1.5 text-[22px] md:text-[24px] font-bold leading-tight text-[#B3261E] tabular-nums">
+            {formatRupees(kpis.totalDues)}
+          </p>
+          <p className="mt-1 text-[13px] md:text-xs text-[#B3261E]/85 tabular-nums">
+            {t.dashboardStudentsOfTotal
+              .replace('{due}', String(kpis.dueStudentCount))
+              .replace('{total}', String(kpis.totalStudentsCount))}
+          </p>
+        </div>
+      </div>
 
       {!hasAnyChartOrDuesData ? (
-        <section className="rounded-2xl border border-slate-100 bg-white p-6 md:p-8 text-center shadow-sm">
+        <section className="rounded-[10px] border border-[#DDE3EA] bg-white p-6 md:p-8 text-center">
           <BarChart3 className="mx-auto h-10 w-10 text-slate-300" />
-          <h3 className="mt-3 text-[18px] md:text-lg font-bold text-slate-800">
+          <h3 className="mt-3 text-[17px] md:text-base font-bold text-[#1B2430]">
             {t.dashboardEmptyStateTitle}
           </h3>
-          <p className="mt-1 text-[16px] md:text-base text-slate-600">
+          <p className="mt-1 text-[15px] md:text-sm text-[#5B6675]">
             {t.dashboardEmptyStateDesc}
           </p>
         </section>
       ) : (
         <>
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-            <MonthCollectionBarChart
-              title={t.dashboardMonthlyCollectionTitle}
-              currentMonthTag={t.dashboardCurrentMonthTag}
-              data={monthlyChartsData.collectionBars}
-            />
+          {/* 3 & 4. Main two-column row: Fees vs collection | Overdue ageing */}
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+            <div className="lg:col-span-7 min-w-0">
+              <FeesVsCollectionChart
+                title={t.dashboardFeesVsCollectionTitle}
+                feesLegend={t.dashboardFeesChargedLegend}
+                collectedLegend={t.dashboardCollectedLegend}
+                monthHeader={t.dashboardColMonth}
+                data={feesVsCollection}
+              />
+            </div>
 
-            <FeesVsCollectionChart
-              title={t.dashboardFeesVsCollectionTitle}
-              feesLegend={t.dashboardFeesChargedLegend}
-              collectedLegend={t.dashboardCollectedLegend}
-              data={monthlyChartsData.feesVsCollection}
-            />
+            {/* Right panel: Overdue ageing */}
+            <section className="lg:col-span-5 rounded-[10px] border border-[#DDE3EA] bg-white p-4 flex flex-col justify-between">
+              <div>
+                <h3 className="text-[16px] md:text-[15px] font-bold text-[#1B2430]">
+                  {t.dashboardOverdueAgeingTitle}
+                </h3>
+                <p className="mt-0.5 text-[13px] md:text-xs text-[#5B6675]">
+                  {t.dashboardOverdueSubtitle}
+                </p>
+
+                <div className="mt-4 space-y-3.5">
+                  {ageingRows.rows.map((row) => {
+                    const widthPct =
+                      row.totalDue > 0
+                        ? Math.max(3, Math.round((row.totalDue / ageingRows.maxBucketDue) * 100))
+                        : 0;
+                    return (
+                      <div key={row.key} className="space-y-1.5">
+                        <div className="flex flex-wrap items-baseline justify-between gap-2">
+                          <span className="text-[14px] md:text-[13.5px] font-medium text-[#1B2430]">
+                            {row.label}
+                          </span>
+                          <span className="text-[14px] md:text-[13.5px] tabular-nums">
+                            <span className="font-bold text-[#1B2430]">
+                              {formatRupees(row.totalDue)}
+                            </span>
+                            <span className="ml-1.5 text-[13px] md:text-xs text-[#5B6675]">
+                              · {row.studentCount} {studentWord(row.studentCount)}
+                            </span>
+                          </span>
+                        </div>
+                        <div className="h-2.5 w-full rounded-full bg-[#EEF2F6] overflow-hidden">
+                          {widthPct > 0 && (
+                            <div
+                              className="h-full rounded-full transition-all"
+                              style={{
+                                width: `${widthPct}%`,
+                                backgroundColor: row.barColor,
+                              }}
+                            />
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="mt-5 flex items-baseline justify-between gap-2 border-t border-[#DDE3EA] pt-3">
+                <span className="text-[15px] md:text-sm font-semibold text-[#1B2430]">
+                  {t.dashboardTotalOverdueLabel}
+                </span>
+                <span className="text-[17px] md:text-base font-bold text-[#B3261E] tabular-nums">
+                  {formatRupees(ageingRows.totalOverdue)}
+                </span>
+              </div>
+            </section>
           </div>
 
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2 lg:items-start">
+          {/* Secondary existing panels: Class dues & Top 10 dues */}
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start">
             <ClassDuesHorizontalChart
               title={t.dashboardClassDuesTitle}
               emptyText={t.dashboardNoDuesStudents}
@@ -361,20 +595,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               data={classDuesComparison}
             />
 
-            {/* Top 10 Dues */}
-            <section className="rounded-2xl border border-slate-100 bg-white p-4 md:p-5 shadow-sm space-y-3">
-              <h3 className="text-[18px] md:text-lg font-bold text-slate-900">
+            <section className="rounded-[10px] border border-[#DDE3EA] bg-white p-4 space-y-3">
+              <h3 className="text-[16px] md:text-[15px] font-bold text-[#1B2430]">
                 {t.dashboardTop10DuesTitle}
               </h3>
 
               {top10Dues.length === 0 ? (
-                <p className="text-[16px] md:text-sm text-slate-500">{t.dashboardNoDuesStudents}</p>
+                <p className="text-[15px] md:text-sm text-[#5B6675]">{t.dashboardNoDuesStudents}</p>
               ) : (
                 <>
                   <div className="hidden md:block overflow-x-auto">
                     <table className="w-full border-collapse text-left text-sm">
                       <thead>
-                        <tr className="border-b border-slate-200 text-slate-600">
+                        <tr className="border-b border-[#DDE3EA] text-[#5B6675]">
                           <th className="py-2 pr-2 font-semibold">#</th>
                           <th className="py-2 pr-3 font-semibold">{t.studentColumn}</th>
                           <th className="py-2 pr-3 font-semibold">{t.classLabel}</th>
@@ -388,12 +621,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             onClick={() => onOpenStudent(stu.id)}
                             className="cursor-pointer hover:bg-emerald-50/40"
                           >
-                            <td className="py-2.5 pr-2 text-slate-500 tabular-nums">{idx + 1}</td>
-                            <td className="py-2.5 pr-3 font-bold text-slate-900">{stu.name}</td>
-                            <td className="py-2.5 pr-3 text-slate-600">
+                            <td className="py-2.5 pr-2 text-[#5B6675] tabular-nums">{idx + 1}</td>
+                            <td className="py-2.5 pr-3 font-bold text-[#1B2430]">{stu.name}</td>
+                            <td className="py-2.5 pr-3 text-[#5B6675]">
                               {classMap.get(stu.classId)?.name || '-'}
                             </td>
-                            <td className="py-2.5 text-right font-bold text-red-600 tabular-nums">
+                            <td className="py-2.5 text-right font-bold text-[#B3261E] tabular-nums">
                               {formatRupees(stu.balance)}
                             </td>
                           </tr>
@@ -411,14 +644,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         className="flex w-full min-h-[60px] items-center justify-between gap-3 py-3 text-left active:bg-slate-50"
                       >
                         <div className="min-w-0">
-                          <p className="truncate text-[17px] font-bold text-slate-900">
+                          <p className="truncate text-[16px] font-bold text-[#1B2430]">
                             {idx + 1}. {stu.name}
                           </p>
-                          <p className="text-[15px] text-slate-600">
+                          <p className="text-[14px] text-[#5B6675]">
                             {classMap.get(stu.classId)?.name || '-'} · {t.rollLabel} {stu.roll}
                           </p>
                         </div>
-                        <span className="shrink-0 text-[18px] font-bold text-red-600 tabular-nums">
+                        <span className="shrink-0 text-[16px] font-bold text-[#B3261E] tabular-nums">
                           {formatRupees(stu.balance)}
                         </span>
                       </button>
@@ -429,166 +662,125 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </section>
           </div>
 
-          {/* Overdue Ageing */}
-          <section className="rounded-2xl border border-slate-100 bg-white p-4 md:p-5 shadow-sm space-y-4">
-            <div className="flex items-center gap-2">
-              <Clock className="h-5 w-5 text-amber-600 shrink-0" />
-              <h3 className="text-[18px] md:text-lg font-bold text-slate-900">
-                {t.dashboardOverdueAgeingTitle}
+          {/* Existing 30+ days overdue follow-up list */}
+          <section className="rounded-[10px] border border-[#DDE3EA] bg-white p-4 space-y-3">
+            <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+              <h3 className="text-[16px] md:text-[15px] font-bold text-[#1B2430]">
+                {t.dashboardOverdue30PlusTitle} ({ageing.overdue30Plus.length})
               </h3>
-            </div>
 
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-              {ageing.buckets.map((bucket) => {
-                const isSevere = bucket.key === '61-90' || bucket.key === '90+';
-                return (
-                  <div
-                    key={bucket.key}
-                    className={`rounded-xl border p-3.5 ${
-                      isSevere && bucket.studentCount > 0
-                        ? 'border-red-200 bg-red-50/40'
-                        : 'border-slate-200 bg-slate-50/60'
-                    }`}
-                  >
-                    <p className="text-[15px] md:text-sm font-semibold text-slate-700">
-                      {bucketLabel(bucket.key)}
-                    </p>
-                    <p
-                      className={`mt-1 text-[22px] md:text-xl font-extrabold tabular-nums ${
-                        bucket.totalDue > 0 ? 'text-red-600' : 'text-slate-700'
-                      }`}
-                    >
-                      {formatRupees(bucket.totalDue)}
-                    </p>
-                    <p className="mt-0.5 text-[14px] md:text-xs font-medium text-slate-600 tabular-nums">
-                      {bucket.studentCount} {t.dashboardStudentsSuffix}
-                    </p>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="border-t border-slate-100 pt-4 space-y-3">
-              <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-                <h4 className="text-[17px] md:text-base font-bold text-slate-900">
-                  {t.dashboardOverdue30PlusTitle} ({ageing.overdue30Plus.length})
-                </h4>
-
-                {ageing.overdue30Plus.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onOpenDemandBills(ageing.overdue30Plus.map((item) => item.student.id))
-                    }
-                    className="inline-flex w-full md:w-auto min-h-[52px] md:min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#00C896] px-4 py-2.5 text-[17px] md:text-sm font-bold text-white shadow-sm hover:bg-[#00b386] active:scale-[0.99] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
-                  >
-                    <Printer className="h-5 w-5 shrink-0" />
-                    <span>{t.dashboardSelectAllDemandBillsBtn}</span>
-                  </button>
-                )}
-              </div>
-
-              {ageing.overdue30Plus.length === 0 ? (
-                <p className="text-[16px] md:text-sm text-slate-500">
-                  {t.dashboardNoOverdue30Plus}
-                </p>
-              ) : (
-                <>
-                  {/* Desktop Table */}
-                  <div className="hidden md:block overflow-x-auto">
-                    <table className="w-full border-collapse text-left text-sm">
-                      <thead>
-                        <tr className="border-b border-slate-200 text-slate-600">
-                          <th className="py-2.5 pr-3 font-semibold">{t.studentColumn}</th>
-                          <th className="py-2.5 pr-3 font-semibold">{t.classLabel}</th>
-                          <th className="py-2.5 pr-3 font-semibold">
-                            {t.dashboardOldestUnpaidLabel}
-                          </th>
-                          <th className="py-2.5 pr-3 text-right font-semibold">{t.duesLabel}</th>
-                          <th className="py-2.5 text-right font-semibold">{t.actionsColumn}</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {ageing.overdue30Plus.map((item) => (
-                          <tr key={item.student.id} className="hover:bg-slate-50">
-                            <td className="py-2.5 pr-3">
-                              <button
-                                type="button"
-                                onClick={() => onOpenStudent(item.student.id)}
-                                className="font-bold text-slate-900 hover:text-[#008c69] text-left"
-                              >
-                                {item.student.name}
-                              </button>
-                            </td>
-                            <td className="py-2.5 pr-3 text-slate-600">
-                              {item.classDoc?.name || '-'} · {t.rollLabel} {item.student.roll}
-                            </td>
-                            <td className="py-2.5 pr-3 tabular-nums text-slate-700">
-                              {formatDateDDMMYYYY(item.oldestUnpaidDate)}{' '}
-                              <span className="ml-1 rounded-md bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-xs font-bold text-amber-900">
-                                {t.dashboardDaysOverdue.replace('{days}', String(item.ageDays))}
-                              </span>
-                            </td>
-                            <td className="py-2.5 pr-3 text-right font-bold text-red-600 tabular-nums">
-                              {formatRupees(item.student.balance)}
-                            </td>
-                            <td className="py-2.5 text-right">
-                              <button
-                                type="button"
-                                onClick={() => handleSendReminder(item.student)}
-                                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-sm font-semibold text-[#008c69] hover:bg-emerald-100"
-                              >
-                                <MessageCircle className="h-4 w-4" />
-                                <span>{t.dashboardSendReminderBtn}</span>
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-
-                  {/* Mobile Cards */}
-                  <div className="divide-y divide-slate-100 md:hidden">
-                    {ageing.overdue30Plus.map((item) => (
-                      <div key={item.student.id} className="py-3.5 space-y-2.5">
-                        <div className="flex items-start justify-between gap-2">
-                          <button
-                            type="button"
-                            onClick={() => onOpenStudent(item.student.id)}
-                            className="min-w-0 flex-1 text-left"
-                          >
-                            <p className="text-[18px] font-bold text-slate-900">
-                              {item.student.name}
-                            </p>
-                            <p className="text-[15px] text-slate-600">
-                              {item.classDoc?.name || '-'} · {t.rollLabel} {item.student.roll}
-                            </p>
-                            <p className="mt-0.5 text-[15px] text-amber-800 font-semibold tabular-nums">
-                              {t.dashboardOldestUnpaidLabel}:{' '}
-                              {formatDateDDMMYYYY(item.oldestUnpaidDate)} (
-                              {t.dashboardDaysOverdue.replace('{days}', String(item.ageDays))})
-                            </p>
-                          </button>
-                          <span className="shrink-0 text-[18px] font-bold text-red-600 tabular-nums">
-                            {formatRupees(item.student.balance)}
-                          </span>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => handleSendReminder(item.student)}
-                          className="inline-flex w-full min-h-[52px] items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-[17px] font-semibold text-[#008c69] hover:bg-emerald-100"
-                        >
-                          <MessageCircle className="h-5 w-5" />
-                          <span>{t.dashboardSendReminderBtn}</span>
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </>
+              {ageing.overdue30Plus.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenDemandBills(ageing.overdue30Plus.map((item) => item.student.id))
+                  }
+                  className="inline-flex w-full md:w-auto min-h-[48px] md:min-h-[40px] items-center justify-center gap-2 rounded-[10px] bg-[#0B7A5A] px-4 py-2 text-[15px] md:text-sm font-semibold text-white hover:bg-[#09674c] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B7A5A]"
+                >
+                  <Printer className="h-4 w-4 shrink-0" />
+                  <span>{t.dashboardSelectAllDemandBillsBtn}</span>
+                </button>
               )}
             </div>
+
+            {ageing.overdue30Plus.length === 0 ? (
+              <p className="text-[15px] md:text-sm text-[#5B6675]">
+                {t.dashboardNoOverdue30Plus}
+              </p>
+            ) : (
+              <>
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full border-collapse text-left text-sm">
+                    <thead>
+                      <tr className="border-b border-[#DDE3EA] text-[#5B6675]">
+                        <th className="py-2.5 pr-3 font-semibold">{t.studentColumn}</th>
+                        <th className="py-2.5 pr-3 font-semibold">{t.classLabel}</th>
+                        <th className="py-2.5 pr-3 font-semibold">
+                          {t.dashboardOldestUnpaidLabel}
+                        </th>
+                        <th className="py-2.5 pr-3 text-right font-semibold">{t.duesLabel}</th>
+                        <th className="py-2.5 text-right font-semibold">{t.actionsColumn}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {ageing.overdue30Plus.map((item) => (
+                        <tr key={item.student.id} className="hover:bg-slate-50">
+                          <td className="py-2.5 pr-3">
+                            <button
+                              type="button"
+                              onClick={() => onOpenStudent(item.student.id)}
+                              className="font-bold text-[#1B2430] hover:text-[#0B7A5A] text-left"
+                            >
+                              {item.student.name}
+                            </button>
+                          </td>
+                          <td className="py-2.5 pr-3 text-[#5B6675]">
+                            {item.classDoc?.name || '-'} · {t.rollLabel} {item.student.roll}
+                          </td>
+                          <td className="py-2.5 pr-3 tabular-nums text-[#1B2430]">
+                            {formatDateDDMMYYYY(item.oldestUnpaidDate)}{' '}
+                            <span className="ml-1 rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-xs font-semibold text-amber-900">
+                              {t.dashboardDaysOverdue.replace('{days}', String(item.ageDays))}
+                            </span>
+                          </td>
+                          <td className="py-2.5 pr-3 text-right font-bold text-[#B3261E] tabular-nums">
+                            {formatRupees(item.student.balance)}
+                          </td>
+                          <td className="py-2.5 text-right">
+                            <button
+                              type="button"
+                              onClick={() => handleSendReminder(item.student)}
+                              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[8px] border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-sm font-semibold text-[#0B7A5A] hover:bg-emerald-100"
+                            >
+                              <MessageCircle className="h-4 w-4" />
+                              <span>{t.dashboardSendReminderBtn}</span>
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="divide-y divide-slate-100 md:hidden">
+                  {ageing.overdue30Plus.map((item) => (
+                    <div key={item.student.id} className="py-3.5 space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => onOpenStudent(item.student.id)}
+                          className="min-w-0 flex-1 text-left"
+                        >
+                          <p className="text-[16px] font-bold text-[#1B2430]">
+                            {item.student.name}
+                          </p>
+                          <p className="text-[14px] text-[#5B6675]">
+                            {item.classDoc?.name || '-'} · {t.rollLabel} {item.student.roll}
+                          </p>
+                          <p className="mt-0.5 text-[14px] font-semibold text-[#C77700] tabular-nums">
+                            {t.dashboardOldestUnpaidLabel}:{' '}
+                            {formatDateDDMMYYYY(item.oldestUnpaidDate)} (
+                            {t.dashboardDaysOverdue.replace('{days}', String(item.ageDays))})
+                          </p>
+                        </button>
+                        <span className="shrink-0 text-[16px] font-bold text-[#B3261E] tabular-nums">
+                          {formatRupees(item.student.balance)}
+                        </span>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleSendReminder(item.student)}
+                        className="inline-flex w-full min-h-[48px] items-center justify-center gap-2 rounded-[10px] border border-emerald-200 bg-emerald-50 px-4 py-2 text-[15px] font-semibold text-[#0B7A5A] hover:bg-emerald-100"
+                      >
+                        <MessageCircle className="h-4 w-4" />
+                        <span>{t.dashboardSendReminderBtn}</span>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
           </section>
         </>
       )}

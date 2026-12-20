@@ -23,6 +23,7 @@ export interface ClassDoc {
   active: boolean;
   studentCount: number;
   totalDues: number;
+  noFeeMonths?: string[]; // YYYY-MM strings where no monthly fee is generated
   createdAt?: unknown;
   schemaVersion: number;
   hasPendingWrites?: boolean;
@@ -202,7 +203,8 @@ export type MonthlyFeeSkipReason =
   | 'already_generated'
   | 'zero_fee'
   | 'inactive'
-  | 'joined_after_month';
+  | 'joined_after_month'
+  | 'no_fee_month';
 
 export interface MonthlyFeeBillableStudent {
   studentId: string;

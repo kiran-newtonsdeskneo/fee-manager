@@ -10,7 +10,7 @@ import {
   formatShortMonthLabel,
   MonthCellStatus,
 } from '../reports/feeReportTemplate';
-import { printReport } from '../reports/printReport';
+import { canUseWindowPrint, printReport } from '../reports/printReport';
 import {
   ChargeDoc,
   ClassDoc,
@@ -485,7 +485,9 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
         rows,
       });
 
-      showToast('ok', t.reportSavePdfHintToast, 4000);
+      if (canUseWindowPrint()) {
+        showToast('ok', t.reportSavePdfHintToast, 4000);
+      }
       await printReport(html, () => showToast('err', t.reportPrintError));
     } catch {
       showToast('err', t.reportPrintError);
@@ -596,7 +598,9 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
         skippedMonthNames: skippedMonthNames.length > 0 ? skippedMonthNames : undefined,
       });
 
-      showToast('ok', t.reportSavePdfHintToast, 4000);
+      if (canUseWindowPrint()) {
+        showToast('ok', t.reportSavePdfHintToast, 4000);
+      }
       await printReport(html, () => showToast('err', t.reportPrintError));
     } catch {
       showToast('err', t.reportPrintError);

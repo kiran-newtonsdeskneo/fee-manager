@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fee Manager – Statement template</title>
+<!--
+HOW TO TEST: open in Chrome, Ctrl+P, destination "Save as PDF", turn ON "Background graphics".
+Two sample statements: each student starts on a new A4 portrait page.
+
+SAME fonts as the other reports: Inter + Noto Sans Bengali (bundled locally in the app; Google Fonts link here is only for testing).
+
+DATA SLOTS: institute name, period (from / to), generated date; per student: name, roll, class, monthly fee, joined date,
+opening balance, transaction rows (date, description, charge, payment, running balance), totals, closing balance.
+Leave an empty charge/payment cell as <br>. ALWAYS HTML-escape names and notes before inserting.
+Descriptions: "Monthly fee YYYY-MM", "Payment &middot; <method> &middot; <note>", "Discount", "Opening dues". Voided entries are not listed.
+-->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Bengali:wght@400;500;600;700&display=swap">
+<style>
+:root{--ink:#1B2430;--muted:#5B6675;--line:#DDE3EA;--soft:#E8EDF2;--head:#F2F5F8;--brand:#0B7A5A;--due:#B3261E}
+*{box-sizing:border-box}
+html{font-family:Inter,"Noto Sans Bengali",Arial,sans-serif;color:var(--ink);font-size:10.5pt;line-height:1.4;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{margin:0;background:#fff}
+@page stmt{size:A4 portrait;margin:14mm 14mm 18mm;@bottom-left{content:"Generated on 19-12-2026 from Fee Manager";font:8pt Inter,Arial,sans-serif;color:#5B6675}@bottom-right{content:"Page " counter(page) " of " counter(pages);font:8pt Inter,Arial,sans-serif;color:#5B6675}}
+.report.stmt{page:stmt;break-after:page}
+.report.stmt:last-child{break-after:auto}
+@media screen{body{background:#E9EDF1;padding:24px}.report{background:#fff;margin:0 auto 24px;padding:14mm;width:210mm;box-shadow:0 2px 12px rgba(0,0,0,.12)}}
+.hd{display:flex;justify-content:space-between;align-items:flex-end;padding-bottom:12px;border-bottom:3px solid var(--brand);margin-bottom:16px}
+.inst{font-size:16pt;font-weight:700}.sub{font-size:9.5pt;color:var(--muted)}
+h1{margin:0;font-size:20pt;font-weight:700;text-align:right}
+.meta{font-size:9.5pt;color:var(--muted);text-align:right;margin-top:3px}
+.stu{display:flex;gap:28px;margin-bottom:14px;font-size:10.5pt}
+.stu .k{font-size:9pt;color:var(--muted)}.stu .name{font-size:15pt;font-weight:700}
+.cards{display:flex;gap:10px;margin-bottom:16px}
+.card{flex:1;border:1px solid var(--line);border-radius:8px;padding:10px 12px;break-inside:avoid}
+.card .lb{font-size:9pt;color:var(--muted)}.card .v{font-size:15pt;font-weight:700;margin-top:2px}
+h2{font-size:11.5pt;font-weight:600;margin:0 0 8px}
+.t{width:100%;border-collapse:separate;border-spacing:0;border:1px solid var(--line);border-radius:8px;overflow:clip;font-size:10.5pt}
+.t thead{display:table-header-group}.t tfoot{display:table-row-group}.t tr{break-inside:avoid}
+.t th,.t td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--soft);font-weight:400}
+.t thead th{background:var(--head);color:var(--muted);font-size:8.5pt;font-weight:600;letter-spacing:.04em;text-transform:uppercase;border-bottom:1px solid var(--line)}
+.t tbody tr:last-child td{border-bottom:0}
+.t tfoot td{background:var(--head);font-weight:700;border-bottom:0;border-top:1px solid var(--line)}
+.num{text-align:right!important}.muted{color:var(--muted)}
+.due-amt{color:var(--due);font-weight:700}.ok-amt{color:var(--brand);font-weight:600}
+.note{font-size:9.5pt;color:var(--muted);margin-top:12px}
+.sign{margin-top:36px;display:flex;justify-content:flex-end;break-inside:avoid}
+.sign span{border-top:1px solid var(--muted);padding-top:4px;width:60mm;text-align:center;font-size:9pt;color:var(--muted)}
+</style>
+</head>
+<body>
+
+<section class="report stmt">
+<div class="hd">
+<div><div class="inst">Newton's Desk</div><div class="sub">Fee Manager</div></div>
+<div><h1>Statement of Account</h1><div class="meta">01-04-2026 to 19-12-2026</div></div>
+</div>
+<div class="stu">
+<div><div class="k">Student</div><div class="name">Munna</div></div>
+<div><div class="k">Roll</div><b>1002</b></div>
+<div><div class="k">Class</div><b>NMMSE 2026</b></div>
+<div><div class="k">Monthly fee</div><b>&#8377;500</b></div>
+<div><div class="k">Joined</div><b>01-04-2026</b></div>
+</div>
+<div class="cards"><div class="card"><div class="lb">Opening balance</div><div class="v ">&#8377;0</div></div><div class="card"><div class="lb">Total charged</div><div class="v ">&#8377;3,000</div></div><div class="card"><div class="lb">Total paid</div><div class="v ok-amt">&#8377;2,000</div></div><div class="card"><div class="lb">Closing balance (due)</div><div class="v due-amt">&#8377;1,000</div></div></div>
+<h2>Transactions</h2>
+<table class="t">
+<thead><tr><th scope="col" style="width:16%">Date</th><th scope="col" style="width:36%">Description</th><th scope="col" class="num" style="width:15%">Charge</th><th scope="col" class="num" style="width:16%">Payment</th><th scope="col" class="num" style="width:17%">Balance</th></tr></thead>
+<tbody>
+<tr><td class="muted">01-04-2026</td><td>Opening balance</td><td class="num"><br></td><td class="num"><br></td><td class="num"><b>&#8377;0</b></td></tr>
+<tr><td class="muted">01-04-2026</td><td>Monthly fee 2026-04</td><td class="num">&#8377;500</td><td class="num ok-amt"><br></td><td class="num"><b>&#8377;500</b></td></tr>
+<tr><td class="muted">01-05-2026</td><td>Monthly fee 2026-05</td><td class="num">&#8377;500</td><td class="num ok-amt"><br></td><td class="num"><b>&#8377;1,000</b></td></tr>
+<tr><td class="muted">15-05-2026</td><td>Payment &middot; Cash &middot; April</td><td class="num"><br></td><td class="num ok-amt">&#8377;500</td><td class="num"><b>&#8377;500</b></td></tr>
+<tr><td class="muted">27-06-2026</td><td>Payment &middot; Cash &middot; May</td><td class="num"><br></td><td class="num ok-amt">&#8377;500</td><td class="num"><b>&#8377;0</b></td></tr>
+<tr><td class="muted">01-07-2026</td><td>Monthly fee 2026-07</td><td class="num">&#8377;500</td><td class="num ok-amt"><br></td><td class="num"><b>&#8377;500</b></td></tr>
+<tr><td class="muted">01-08-2026</td><td>Monthly fee 2026-08</td><td class="num">&#8377;500</td><td class="num ok-amt"><br></td><td class="num"><b>&#8377;1,000</b></td></tr>
+<tr><td class="muted">01-10-2026</td><td>Monthly fee 2026-10</td><td class="num">&#8377;500</td><td class="num ok-amt"><br></td><td class="num"><b>&#8377;1,500</b></td></tr>
+<tr><td class="muted">01-11-2026</td><td>Monthly fee 2026-11</td><td class="num">&#8377;500</td><td class="num ok-amt"><br></td><td class="num"><b>&#8377;2,000</b></td></tr>
+<tr><td class="muted">18-12-2026</td><td>Payment &middot; Cash</td><td class="num"><br></td><td class="num ok-amt">&#8377;1,000</td><td class="num"><b>&#8377;1,000</b></td></tr>
+</tbody>
+<tfoot><tr><td><br></td><td>Totals</td><td class="num">&#8377;3,000</td><td class="num">&#8377;2,000</td><td class="num due-amt">&#8377;1,000</td></tr></tfoot>
+</table>
+<div class="note">Balance is the running amount owed after each entry. &#8377;0 means fully paid up to that date.</div>
+<div class="sign"><span>Authorised signature</span></div>
+</section>
+
+<section class="report stmt">
+<div class="hd">
+<div><div class="inst">Newton's Desk</div><div class="sub">Fee Manager</div></div>
+<div><h1>Statement of Account</h1><div class="meta">01-04-2026 to 19-12-2026</div></div>
+</div>
+<div class="stu">
+<div><div class="k">Student</div><div class="name">Joyshree</div></div>
+<div><div class="k">Roll</div><b>1001</b></div>
+<div><div class="k">Class</div><b>NMMSE 2026</b></div>
+<div><div class="k">Monthly fee</div><b>&#8377;500</b></div>
+<div><div class="k">Joined</div><b>01-04-2026</b></div>
+</div>
+<div class="cards"><div class="card"><div class="lb">Opening balance</div><div class="v ">&#8377;0</div></div><div class="card"><div class="lb">Total charged</div><div class="v ">&#8377;2,500</div></div><div class="card"><div class="lb">Total paid</div><div class="v ok-amt">&#8377;2,000</div></div><div class="card"><div class="lb">Closing balance (due)</div><div class="v due-amt">&#8377;500</div></div></div>
+<h2>Transactions</h2>
+<table class="t">
+<thead><tr><th scope="col" style="width:16%">Date</th><th scope="col" style="width:36%">Description</th><th scope="col" class="num" style="width:15%">Charge</th><th scope="col" class="num" style="width:16%">Payment</th><th scope="col" class="num" style="width:17%">Balance</th></tr></thead>
+<tbody>
+<tr><td class="muted">01-04-2026</td><td>Opening balance</td><td class="num"><br></td><td class="num"><br></td><td class="num"><b>&#8377;0</b></td></tr>
+<tr><td class="muted">01-04-2026</td><td>Monthly fee 2026-04</td><td class="num">&#8377;500</td><td class="num ok-amt"><br></td><td class="num"><b>&#8377;500</b></td></tr>
+<tr><td class="muted">01-05-2026</td><td>Monthly fee 2026-05</td><td class="num">&#8377;500</td><td class="num ok-amt"><br></td><td class="num"><b>&#8377;1,000</b></td></tr>
+<tr><td class="muted">15-05-2026</td><td>Payment &middot; Cash &middot; April</td><td class="num"><br></td><td class="num ok-amt">&#8377;500</td><td class="num"><b>&#8377;500</b></td></tr>
+<tr><td class="muted">01-07-2026</td><td>Monthly fee 2026-07</td><td class="num">&#8377;500</td><td class="num ok-amt"><br></td><td class="num"><b>&#8377;1,000</b></td></tr>
+<tr><td class="muted">03-07-2026</td><td>Payment &middot; Cash &middot; May</td><td class="num"><br></td><td class="num ok-amt">&#8377;500</td><td class="num"><b>&#8377;500</b></td></tr>
+<tr><td class="muted">10-07-2026</td><td>Payment &middot; Cash &middot; Jun &middot; Received by Kamal</td><td class="num"><br></td><td class="num ok-amt">&#8377;500</td><td class="num"><b>&#8377;0</b></td></tr>
+<tr><td class="muted">01-08-2026</td><td>Monthly fee 2026-08</td><td class="num">&#8377;500</td><td class="num ok-amt"><br></td><td class="num"><b>&#8377;500</b></td></tr>
+<tr><td class="muted">01-11-2026</td><td>Monthly fee 2026-11</td><td class="num">&#8377;500</td><td class="num ok-amt"><br></td><td class="num"><b>&#8377;1,000</b></td></tr>
+<tr><td class="muted">18-12-2026</td><td>Payment &middot; Cash</td><td class="num"><br></td><td class="num ok-amt">&#8377;500</td><td class="num"><b>&#8377;500</b></td></tr>
+</tbody>
+<tfoot><tr><td><br></td><td>Totals</td><td class="num">&#8377;2,500</td><td class="num">&#8377;2,000</td><td class="num due-amt">&#8377;500</td></tr></tfoot>
+</table>
+<div class="note">Balance is the running amount owed after each entry. &#8377;0 means fully paid up to that date.</div>
+<div class="sign"><span>Authorised signature</span></div>
+</section>
+
+</body>
+</html>

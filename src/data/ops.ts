@@ -948,6 +948,17 @@ export async function fetchAuditLogsPage(input?: {
 
 // ---------------- CLASSES ----------------
 
+function normalizeNoFeeMonths(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const valid = new Set<string>();
+  for (const item of raw) {
+    if (typeof item === 'string' && /^\d{4}-\d{2}$/.test(item.trim())) {
+      valid.add(item.trim());
+    }
+  }
+  return Array.from(valid).sort();
+}
+
 function mapClassDoc(
   id: string,
   data: Record<string, unknown>,
@@ -960,6 +971,7 @@ function mapClassDoc(
     active: Boolean(data.active),
     studentCount: Math.round(Number(data.studentCount ?? 0)),
     totalDues: toIntMoney(Number(data.totalDues ?? 0)),
+    noFeeMonths: normalizeNoFeeMonths(data.noFeeMonths),
     createdAt: data.createdAt,
     schemaVersion: Number(data.schemaVersion ?? SCHEMA_VERSION),
     hasPendingWrites,
@@ -1019,6 +1031,7 @@ export function subscribeClasses(
 export async function createClass(input: {
   name: string;
   defaultMonthlyFee: number;
+  noFeeMonths?: string[];
   byUid: string;
 }): Promise<string> {
   assertWritesAllowed();
@@ -1026,6 +1039,7 @@ export async function createClass(input: {
   const classId = generateId();
   const fee = toIntMoney(input.defaultMonthlyFee);
   const name = input.name.trim();
+  const noFeeMonths = normalizeNoFeeMonths(input.noFeeMonths);
 
   const batch = writeBatch(db);
   batch.set(doc(db, 'classes', classId), {
@@ -1034,6 +1048,7 @@ export async function createClass(input: {
     active: true,
     studentCount: 0,
     totalDues: 0,
+    noFeeMonths,
     createdAt: serverTimestamp(),
     schemaVersion: SCHEMA_VERSION,
   });
@@ -1055,6 +1070,7 @@ export async function updateClass(input: {
   classId: string;
   name: string;
   defaultMonthlyFee: number;
+  noFeeMonths?: string[];
   byUid: string;
 }): Promise<void> {
   assertWritesAllowed();
@@ -1062,11 +1078,16 @@ export async function updateClass(input: {
   const fee = toIntMoney(input.defaultMonthlyFee);
   const name = input.name.trim();
 
-  const batch = writeBatch(db);
-  batch.update(doc(db, 'classes', input.classId), {
+  const updatePayload: Record<string, unknown> = {
     name,
     defaultMonthlyFee: fee,
-  });
+  };
+  if (input.noFeeMonths !== undefined) {
+    updatePayload.noFeeMonths = normalizeNoFeeMonths(input.noFeeMonths);
+  }
+
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'classes', input.classId), updatePayload);
 
   addAuditLogToBatch(batch, {
     action: 'update',
@@ -1787,6 +1808,19 @@ export async function previewMonthlyFees(input: {
     const className = cls?.name || '-';
     const fee = toIntMoney(stu.monthlyFee);
 
+    if (cls && cls.noFeeMonths?.includes(input.month)) {
+      skipped.push({
+        studentId: stu.id,
+        name: stu.name,
+        roll: stu.roll,
+        classId: stu.classId,
+        className,
+        monthlyFee: fee,
+        reason: 'no_fee_month',
+      });
+      continue;
+    }
+
     if (!stu.active) {
       skipped.push({
         studentId: stu.id,
@@ -1888,6 +1922,7 @@ export interface MonthlyFeeGenerationResult {
 export async function generateMonthlyFeesInChunks(input: {
   month: string;
   billable: MonthlyFeeBillableStudent[];
+  classes?: ClassDoc[];
   byUid: string;
   role: UserRole;
   lockedUntilMonth?: string;
@@ -1908,8 +1943,31 @@ export async function generateMonthlyFeesInChunks(input: {
     overrideReason: input.lockedMonthOverrideReason,
   });
 
+  // Defense-in-depth: skip any student whose class marks input.month as a no-fee month (no extra Firestore reads)
+  const noFeeClassIds = new Set<string>();
+  if (input.classes) {
+    for (const cls of input.classes) {
+      if (cls.noFeeMonths?.includes(input.month)) {
+        noFeeClassIds.add(cls.id);
+      }
+    }
+  }
+  const effectiveBillable = noFeeClassIds.size
+    ? input.billable.filter((item) => !noFeeClassIds.has(item.classId))
+    : input.billable;
+
+  if (effectiveBillable.length === 0) {
+    return {
+      totalChunks: 0,
+      succeededChunks: 0,
+      failedChunkIndex: null,
+      createdCount: 0,
+      createdAmount: 0,
+    };
+  }
+
   const { db } = getFirebaseServices();
-  const chunks = chunkArray(input.billable, 150);
+  const chunks = chunkArray(effectiveBillable, 150);
   const totalChunks = chunks.length;
   let succeededChunks = 0;
   let createdCount = 0;

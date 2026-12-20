@@ -1,17 +1,22 @@
-import React, { useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, MessageCircle, Printer } from 'lucide-react';
 import { formatRupees, todayISO, translations } from '../../i18n/translations';
+import { canUseWindowPrint, printReport } from '../../reports/printReport';
+import {
+  buildStatementsHtml,
+  StudentStatementTemplateItem,
+} from '../../reports/statementTemplate';
 import { AppConfigDoc, ChargeDoc, ClassDoc, Language, PaymentDoc, StudentDoc } from '../../types';
 import {
   buildStatementWhatsAppSummary,
   formatBalanceText,
   formatMonthLabel,
 } from '../../utils/messageTemplates';
-import { formatDateDDMMYYYY } from '../../utils/numberToWords';
+import { formatDateDDMMYYYY, getPaymentMethodLabel } from '../../utils/numberToWords';
 import {
   StudentPeriodStatement,
   computeStudentPeriodStatement,
+  getEndOfMonthISO,
   isMonthLocked,
   shiftMonthISO,
 } from '../../utils/reportCalculations';
@@ -210,41 +215,179 @@ export const StatementReportView: React.FC<StatementReportViewProps> = ({
   );
   const [fromMonth, setFromMonth] = useState(() => shiftMonthISO(currentMonth, -2));
   const [toMonth, setToMonth] = useState(() => currentMonth);
+  const [includeNoTx, setIncludeNoTx] = useState(false);
+  const [printing, setPrinting] = useState(false);
+  const [toast, setToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  const showToast = (kind: 'ok' | 'err', text: string, durationMs = 4000) => {
+    setToast({ kind, text });
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, durationMs);
+  };
 
   const invalidRange = Boolean(fromMonth && toMonth && fromMonth > toMonth);
 
-  const statements = useMemo<StudentPeriodStatement[]>(() => {
-    if (invalidRange) return [];
-    const targetStudents =
-      mode === 'single'
-        ? sortedStudents.filter((s) => s.id === (selectedStudentId || sortedStudents[0]?.id))
-        : sortedStudents.filter((s) => s.classId === (selectedClassId || activeClasses[0]?.id));
+  const resolvedSelectedStudent = useMemo(
+    () =>
+      sortedStudents.find((s) => s.id === selectedStudentId) || sortedStudents[0] || null,
+    [sortedStudents, selectedStudentId]
+  );
 
-    return targetStudents.map((stu) =>
-      computeStudentPeriodStatement({
-        student: stu,
-        classDoc: classMap.get(stu.classId) || null,
-        fromMonth,
-        toMonth,
-        charges,
-        payments,
-        lang,
-      })
+  const activePrintClassId =
+    mode === 'class'
+      ? selectedClassId || activeClasses[0]?.id || ''
+      : resolvedSelectedStudent?.classId || selectedClassId || activeClasses[0]?.id || '';
+
+  const chargeById = useMemo(() => {
+    const m = new Map<string, ChargeDoc>();
+    charges.forEach((c) => m.set(c.id, c));
+    return m;
+  }, [charges]);
+
+  const paymentById = useMemo(() => {
+    const m = new Map<string, PaymentDoc>();
+    payments.forEach((p) => m.set(p.id, p));
+    return m;
+  }, [payments]);
+
+  const singleStatement = useMemo<StudentPeriodStatement | null>(() => {
+    if (invalidRange || !resolvedSelectedStudent) return null;
+    return computeStudentPeriodStatement({
+      student: resolvedSelectedStudent,
+      classDoc: classMap.get(resolvedSelectedStudent.classId) || null,
+      fromMonth,
+      toMonth,
+      charges,
+      payments,
+      lang,
+    });
+  }, [invalidRange, resolvedSelectedStudent, classMap, fromMonth, toMonth, charges, payments, lang]);
+
+  const classStatementsAll = useMemo<StudentPeriodStatement[]>(() => {
+    if (invalidRange || !activePrintClassId) return [];
+    return sortedStudents
+      .filter((s) => s.classId === activePrintClassId)
+      .map((stu) =>
+        computeStudentPeriodStatement({
+          student: stu,
+          classDoc: classMap.get(stu.classId) || null,
+          fromMonth,
+          toMonth,
+          charges,
+          payments,
+          lang,
+        })
+      );
+  }, [invalidRange, activePrintClassId, sortedStudents, classMap, fromMonth, toMonth, charges, payments, lang]);
+
+  const filteredClassStatements = useMemo<StudentPeriodStatement[]>(() => {
+    if (includeNoTx) return classStatementsAll;
+    return classStatementsAll.filter(
+      (st) => !(st.openingBalance === 0 && st.closingBalance === 0 && st.entries.length === 0)
     );
-  }, [
-    invalidRange,
-    mode,
-    sortedStudents,
-    selectedStudentId,
-    selectedClassId,
-    activeClasses,
-    classMap,
-    fromMonth,
-    toMonth,
-    charges,
-    payments,
-    lang,
-  ]);
+  }, [classStatementsAll, includeNoTx]);
+
+  const statements = useMemo<StudentPeriodStatement[]>(() => {
+    if (mode === 'single') {
+      return singleStatement ? [singleStatement] : [];
+    }
+    return filteredClassStatements;
+  }, [mode, singleStatement, filteredClassStatements]);
+
+  const formatEntryDescriptionForPdf = (
+    stEntry: StudentPeriodStatement['entries'][number]
+  ): string => {
+    if (stEntry.kind === 'charge') {
+      const ch = chargeById.get(stEntry.id);
+      if (!ch) return stEntry.description;
+      if (ch.type === 'monthly') {
+        const base = ch.month ? `${t.chargeMonthly} ${ch.month}` : t.chargeMonthly;
+        const note = ch.note?.trim();
+        return note ? `${base} · ${note}` : base;
+      }
+      if (ch.type === 'opening') {
+        return t.chargeOpening;
+      }
+      if (ch.type === 'discount') {
+        const note = ch.note?.trim();
+        return note ? `${t.chargeDiscount} · ${note}` : t.chargeDiscount;
+      }
+      const note = ch.note?.trim();
+      return note ? `${t.chargeAdjustment} · ${note}` : t.chargeAdjustment;
+    }
+
+    const p = paymentById.get(stEntry.id);
+    if (!p) return stEntry.description;
+    const methodText = getPaymentMethodLabel(p.method, lang);
+    const note = p.note?.trim();
+    return note
+      ? `${t.paymentPrefix} · ${methodText} · ${note}`
+      : `${t.paymentPrefix} · ${methodText}`;
+  };
+
+  const toTemplateItem = (st: StudentPeriodStatement): StudentStatementTemplateItem => ({
+    name: st.student.name,
+    roll: st.student.roll,
+    className: st.classDoc?.name || '-',
+    monthlyFee: Math.round(st.student.monthlyFee),
+    joinDate: st.student.joinDate ? formatDateDDMMYYYY(st.student.joinDate) : '—',
+    opening: Math.round(st.openingBalance),
+    rows: st.entries.map((entry) => ({
+      date: formatDateDDMMYYYY(entry.date),
+      description: formatEntryDescriptionForPdf(entry),
+      charge: entry.debit > 0 ? Math.round(entry.debit) : null,
+      payment: entry.credit > 0 ? Math.round(entry.credit) : null,
+      balance: Math.round(entry.runningBalance),
+    })),
+    totalCharged: Math.round(st.totalFees),
+    totalPaid: Math.round(st.totalPaid),
+    closing: Math.round(st.closingBalance),
+  });
+
+  const handlePrintStatementsPdf = async (list: StudentPeriodStatement[]) => {
+    if (list.length === 0 || invalidRange || printing) return;
+    setPrinting(true);
+    try {
+      const today = todayISO();
+      const instituteName = appConfig?.instituteName?.trim() || t.appName;
+      const fromDate = formatDateDDMMYYYY(`${fromMonth}-01`);
+      const toISO = toMonth === currentMonth ? today : getEndOfMonthISO(toMonth);
+      const toDate = formatDateDDMMYYYY(toISO);
+      const generatedDate = formatDateDDMMYYYY(today);
+
+      const html = buildStatementsHtml({
+        lang,
+        instituteName,
+        fromDate,
+        toDate,
+        generatedDate,
+        statements: list.map(toTemplateItem),
+      });
+
+      if (canUseWindowPrint()) {
+        showToast('ok', t.reportSavePdfHintToast, 4000);
+      }
+      await printReport(html, () => showToast('err', t.reportPrintError));
+    } catch {
+      showToast('err', t.reportPrintError);
+    } finally {
+      setPrinting(false);
+    }
+  };
 
   const handleShareStatementSummary = (st: StudentPeriodStatement) => {
     const defaultMessage = buildStatementWhatsAppSummary({
@@ -272,24 +415,6 @@ export const StatementReportView: React.FC<StatementReportViewProps> = ({
     if (bal < 0) return <span className="font-bold text-emerald-700 tabular-nums">{label}</span>;
     return <span className="font-semibold text-slate-700 tabular-nums">{label}</span>;
   };
-
-  const printPortal =
-    typeof document !== 'undefined' && statements.length > 0
-      ? createPortal(
-          <div className="print-area print-a4">
-            {statements.map((st) => (
-              <PrintableStatementSheet
-                key={st.student.id}
-                statement={st}
-                appConfig={appConfig}
-                lang={lang}
-                isPrintPage
-              />
-            ))}
-          </div>,
-          document.body
-        )
-      : null;
 
   return (
     <>
@@ -433,33 +558,56 @@ export const StatementReportView: React.FC<StatementReportViewProps> = ({
             </div>
           )}
 
-          {statements.length > 0 && (
-            <div className="flex flex-col gap-2.5 sm:flex-row">
+          <label className="flex min-h-[44px] items-center gap-2.5 text-[15px] md:text-sm font-medium text-slate-700 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={includeNoTx}
+              onChange={(e) => setIncludeNoTx(e.target.checked)}
+              className="h-5 w-5 rounded border-slate-300 text-[#0B7A5A] focus:ring-[#0B7A5A]"
+            />
+            <span>{t.includeEmptyStatementsLabel}</span>
+          </label>
+
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap">
+            {mode === 'single' && (
               <button
                 type="button"
-                onClick={() => window.print()}
-                className="inline-flex w-full sm:w-auto min-h-[52px] md:min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[#00C896] px-5 py-3 text-[17px] md:text-base font-bold text-white shadow-sm hover:bg-[#00b386] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2"
+                disabled={!singleStatement || invalidRange || printing}
+                onClick={() => singleStatement && void handlePrintStatementsPdf([singleStatement])}
+                className="inline-flex w-full sm:w-auto min-h-[52px] md:min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[#0B7A5A] px-5 py-3 text-[17px] md:text-base font-bold text-white shadow-sm hover:bg-[#09644a] disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B7A5A] focus-visible:ring-offset-2"
               >
                 <Printer className="h-5 w-5 shrink-0" />
-                <span>
-                  {mode === 'class'
-                    ? `${t.printBulkStatementsButton} (${statements.length})`
-                    : t.printStatementButton}
-                </span>
+                <span>{t.printStatementButton}</span>
               </button>
+            )}
 
-              {mode === 'single' && statements[0] && (
-                <button
-                  type="button"
-                  onClick={() => handleShareStatementSummary(statements[0])}
-                  className="inline-flex w-full sm:w-auto min-h-[52px] md:min-h-[48px] items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-5 py-3 text-[17px] md:text-base font-bold text-[#008c69] hover:bg-emerald-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
-                >
-                  <MessageCircle className="h-5 w-5 shrink-0" />
-                  <span>{t.shareSummaryWhatsAppButton}</span>
-                </button>
-              )}
-            </div>
-          )}
+            <button
+              type="button"
+              disabled={filteredClassStatements.length === 0 || invalidRange || printing}
+              onClick={() => void handlePrintStatementsPdf(filteredClassStatements)}
+              className={`inline-flex w-full sm:w-auto min-h-[52px] md:min-h-[48px] items-center justify-center gap-2 rounded-xl px-5 py-3 text-[17px] md:text-base font-bold shadow-sm disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B7A5A] focus-visible:ring-offset-2 ${
+                mode === 'class'
+                  ? 'bg-[#0B7A5A] text-white hover:bg-[#09644a]'
+                  : 'border border-[#0B7A5A] bg-white text-[#0B7A5A] hover:bg-[#E6F4EF]'
+              }`}
+            >
+              <Printer className="h-5 w-5 shrink-0" />
+              <span>
+                {t.printAllInClassButton} ({filteredClassStatements.length})
+              </span>
+            </button>
+
+            {mode === 'single' && singleStatement && (
+              <button
+                type="button"
+                onClick={() => handleShareStatementSummary(singleStatement)}
+                className="inline-flex w-full sm:w-auto min-h-[52px] md:min-h-[48px] items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-5 py-3 text-[17px] md:text-base font-bold text-[#008c69] hover:bg-emerald-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+              >
+                <MessageCircle className="h-5 w-5 shrink-0" />
+                <span>{t.shareSummaryWhatsAppButton}</span>
+              </button>
+            )}
+          </div>
         </section>
 
         {/* On-screen Statement Display */}
@@ -654,7 +802,17 @@ export const StatementReportView: React.FC<StatementReportViewProps> = ({
         )}
       </div>
 
-      {printPortal}
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`fixed bottom-24 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 rounded-xl px-4 py-2.5 text-[15px] md:text-sm font-semibold shadow-lg ${
+            toast.kind === 'ok' ? 'bg-[#1B2430] text-white' : 'bg-[#B3261E] text-white'
+          }`}
+        >
+          {toast.text}
+        </div>
+      )}
     </>
   );
 };

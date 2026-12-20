@@ -1,7 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Check, Eye, MessageCircle, Printer, X } from 'lucide-react';
 import { formatRupees, todayISO, translations } from '../../i18n/translations';
+import { buildDemandBillsHtml, DemandBillTemplateItem } from '../../reports/demandBillTemplate';
+import { formatShortMonthLabel } from '../../reports/feeReportTemplate';
+import { canUseWindowPrint, printReport } from '../../reports/printReport';
 import { AppConfigDoc, ChargeDoc, ClassDoc, Language, PaymentDoc, StudentDoc } from '../../types';
 import {
   buildDueReminderMessageFromTemplate,
@@ -11,6 +13,8 @@ import { formatDateDDMMYYYY } from '../../utils/numberToWords';
 import {
   DemandBillRow,
   computeDemandBillForStudent,
+  computeUnpaidMonthlyChargesMap,
+  getEndOfMonthISO,
   isMonthLocked,
 } from '../../utils/reportCalculations';
 import { LockedMonthBadge } from '../LockedMonthBadge';
@@ -179,11 +183,33 @@ export const DemandBillsView: React.FC<DemandBillsViewProps> = ({
   const [filterMode, setFilterMode] = useState<string>('all'); // 'all' | 'student' | classId
   const [selectedStudentId, setSelectedStudentId] = useState<string>('');
   const [onlyWithDues, setOnlyWithDues] = useState(true);
-  const [dueByDate, setDueByDate] = useState('');
+  const [dueByDate, setDueByDate] = useState(() => getEndOfMonthISO(todayISO().slice(0, 7)));
   const [selectedIds, setSelectedIds] = useState<Set<string>>(
     () => new Set(initialSelectedIds || [])
   );
   const [singleBillStudentId, setSingleBillStudentId] = useState<string | null>(null);
+  const [printing, setPrinting] = useState(false);
+  const [toast, setToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  const showToast = (kind: 'ok' | 'err', text: string, durationMs = 4000) => {
+    setToast({ kind, text });
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, durationMs);
+  };
 
   useEffect(() => {
     if (initialSelectedIds && initialSelectedIds.length > 0) {
@@ -277,8 +303,91 @@ export const DemandBillsView: React.FC<DemandBillsViewProps> = ({
       })()
     : null;
 
+  const unpaidMonthlyByStudent = useMemo(
+    () => computeUnpaidMonthlyChargesMap(charges, payments),
+    [charges, payments]
+  );
+
   const selectedBills = filteredBills.filter((b) => selectedIds.has(b.student.id));
-  const billsToPrint = activeSingleBill ? [activeSingleBill] : selectedBills;
+  const dueBillsInView = useMemo(
+    () => filteredBills.filter((b) => b.student.balance > 0),
+    [filteredBills]
+  );
+  const bulkDueBills =
+    selectedBills.length > 0
+      ? selectedBills.filter((b) => b.student.balance > 0)
+      : dueBillsInView;
+
+  const toTemplateBill = (bill: DemandBillRow, billYearMonth: string): DemandBillTemplateItem => {
+    const unpaidInfo = unpaidMonthlyByStudent.get(bill.student.id);
+    const rawMonths = unpaidInfo?.unpaidMonths ?? [];
+    const months =
+      rawMonths.length > 0
+        ? rawMonths.map((item) => ({
+            label: `${formatShortMonthLabel(item.month, lang, false)} ${item.month.slice(0, 4)}`,
+            amount: Math.round(item.amount),
+          }))
+        : [
+            {
+              label: t.previousDuesLine,
+              amount: Math.round(bill.student.balance),
+            },
+          ];
+    const total = months.reduce((sum, item) => sum + item.amount, 0);
+
+    return {
+      billNo: `DB-${billYearMonth}-${bill.student.roll}`,
+      name: bill.student.name,
+      roll: bill.student.roll,
+      className: bill.classDoc?.name || '-',
+      months,
+      total,
+    };
+  };
+
+  const handlePrintBills = async (list: DemandBillRow[]) => {
+    const dueList = list
+      .filter((b) => b.student.balance > 0)
+      .sort(
+        (a, b) =>
+          a.student.roll.localeCompare(b.student.roll, undefined, { numeric: true }) ||
+          a.student.name.localeCompare(b.student.name)
+      );
+    if (dueList.length === 0 || printing) return;
+
+    setPrinting(true);
+    try {
+      const today = todayISO();
+      const billYearMonth = `${today.slice(0, 4)}${today.slice(5, 7)}`;
+      const billDate = formatDateDDMMYYYY(today);
+      const payByISO = dueByDate || getEndOfMonthISO(today.slice(0, 7));
+      const payBy = formatDateDDMMYYYY(payByISO);
+      const instituteName = appConfig?.instituteName?.trim() || t.appName;
+      const selectedClassName =
+        filterMode !== 'all' && filterMode !== 'student'
+          ? classMap.get(filterMode)?.name || t.allClasses
+          : t.allClasses;
+
+      const html = buildDemandBillsHtml({
+        lang,
+        instituteName,
+        className: selectedClassName,
+        billDate,
+        payBy,
+        generatedDate: billDate,
+        bills: dueList.map((b) => toTemplateBill(b, billYearMonth)),
+      });
+
+      if (canUseWindowPrint()) {
+        showToast('ok', t.reportSavePdfHintToast, 4000);
+      }
+      await printReport(html, () => showToast('err', t.reportPrintError));
+    } catch {
+      showToast('err', t.reportPrintError);
+    } finally {
+      setPrinting(false);
+    }
+  };
 
   const openWhatsAppForBill = (bill: DemandBillRow) => {
     const defaultMessage = buildDueReminderMessageFromTemplate({
@@ -321,26 +430,6 @@ export const DemandBillsView: React.FC<DemandBillsViewProps> = ({
       </span>
     );
   };
-
-  const printPortal =
-    typeof document !== 'undefined' && billsToPrint.length > 0
-      ? createPortal(
-          <div className="print-area">
-            {billsToPrint.map((bill) => (
-              <DemandBillPrintableCard
-                key={bill.student.id}
-                bill={bill}
-                month={month}
-                dueByDate={dueByDate}
-                appConfig={appConfig}
-                lang={lang}
-                isPrintPage
-              />
-            ))}
-          </div>,
-          document.body
-        )
-      : null;
 
   return (
     <>
@@ -417,7 +506,7 @@ export const DemandBillsView: React.FC<DemandBillsViewProps> = ({
                 htmlFor="db-due-by"
                 className="block text-[17px] md:text-base font-semibold text-slate-800"
               >
-                {t.dueByDateLabel}
+                {t.payByDateLabel}
               </label>
               <input
                 id="db-due-by"
@@ -465,13 +554,13 @@ export const DemandBillsView: React.FC<DemandBillsViewProps> = ({
 
             <button
               type="button"
-              disabled={selectedBills.length === 0}
-              onClick={() => window.print()}
+              disabled={bulkDueBills.length === 0 || printing}
+              onClick={() => handlePrintBills(bulkDueBills)}
               className="inline-flex w-full sm:w-auto min-h-[52px] md:min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#00C896] px-4 py-2.5 text-[17px] md:text-base font-bold text-white shadow-sm hover:bg-[#00b386] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896] focus-visible:ring-offset-2"
             >
               <Printer className="h-5 w-5 shrink-0" />
               <span>
-                {t.printSelectedBillsButton} ({selectedBills.length})
+                {t.printDemandBillsButton} ({bulkDueBills.length})
               </span>
             </button>
           </div>
@@ -547,6 +636,16 @@ export const DemandBillsView: React.FC<DemandBillsViewProps> = ({
                             </button>
                             <button
                               type="button"
+                              disabled={bill.student.balance <= 0 || printing}
+                              onClick={() => handlePrintBills([bill])}
+                              aria-label={t.printThisBillButton}
+                              title={t.printThisBillButton}
+                              className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+                            >
+                              <Printer className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => setSingleBillStudentId(bill.student.id)}
                               className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50"
                             >
@@ -600,6 +699,15 @@ export const DemandBillsView: React.FC<DemandBillsViewProps> = ({
                       >
                         <Eye className="h-5 w-5" />
                         <span>{t.viewBillButton}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={bill.student.balance <= 0 || printing}
+                        onClick={() => handlePrintBills([bill])}
+                        aria-label={t.printThisBillButton}
+                        className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                      >
+                        <Printer className="h-5 w-5" />
                       </button>
                       <button
                         type="button"
@@ -670,8 +778,9 @@ export const DemandBillsView: React.FC<DemandBillsViewProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => window.print()}
-                  className="flex min-h-[52px] md:min-h-[48px] w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-[17px] md:text-base font-semibold text-slate-800 hover:bg-slate-50"
+                  disabled={activeSingleBill.student.balance <= 0 || printing}
+                  onClick={() => handlePrintBills([activeSingleBill])}
+                  className="flex min-h-[52px] md:min-h-[48px] w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-[17px] md:text-base font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
                 >
                   <Printer className="h-5 w-5 shrink-0" />
                   <span>{t.printThisBillButton}</span>
@@ -690,7 +799,17 @@ export const DemandBillsView: React.FC<DemandBillsViewProps> = ({
         </div>
       )}
 
-      {printPortal}
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`fixed bottom-24 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 rounded-xl px-4 py-2.5 text-[15px] md:text-sm font-semibold shadow-lg ${
+            toast.kind === 'ok' ? 'bg-[#1B2430] text-white' : 'bg-[#B3261E] text-white'
+          }`}
+        >
+          {toast.text}
+        </div>
+      )}
     </>
   );
 };
