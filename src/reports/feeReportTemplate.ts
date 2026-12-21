@@ -1,4 +1,4 @@
-import { Language } from '../types';
+import { ChargeDoc, Language, PaymentDoc, StudentDoc } from '../types';
 
 export interface DuesReportRow {
   roll: string;
@@ -9,6 +9,12 @@ export interface DuesReportRow {
   dueAmount: number;
 }
 
+export interface DuesReportFilterState {
+  search?: string;
+  selectedMonth?: string; // YYYY-MM or ""
+  noPayment30Days?: boolean;
+}
+
 export interface DuesReportInput {
   lang: Language;
   instituteName: string;
@@ -16,9 +22,13 @@ export interface DuesReportInput {
   asOfDate: string; // dd-mm-yyyy
   generatedDate: string; // dd-mm-yyyy
   totalStudentsCount?: number;
+  studentsWithDuesCount?: number;
   totalBilled: number;
   totalCollected: number;
+  totalDue?: number;
   fullyPaidNames?: string[];
+  advanceNames?: string[];
+  appliedFilters?: string[];
   rows: DuesReportRow[];
 }
 
@@ -50,6 +60,7 @@ export interface MonthSheetInput {
   months: MonthSheetColumn[];
   rows: MonthSheetRow[];
   skippedMonthNames?: string[];
+  appliedFilters?: string[];
 }
 
 const SHORT_MONTHS_EN = [
@@ -231,6 +242,167 @@ function chunkArray<T>(items: T[], maxSize: number): T[][] {
   return chunks;
 }
 
+export function buildAppliedFilterLabels(
+  filters: DuesReportFilterState,
+  lang: Language
+): string[] {
+  const isBn = lang === 'bn';
+  const applied: string[] = [];
+  const q = (filters.search ?? '').trim();
+  if (q) {
+    applied.push(isBn ? `খোঁজ "${q}"` : `Search "${q}"`);
+  }
+  const month = (filters.selectedMonth ?? '').trim();
+  if (/^\d{4}-\d{2}$/.test(month)) {
+    applied.push(isBn ? `বকেয়া মাস ${month}` : `Unpaid for month ${month}`);
+  }
+  if (filters.noPayment30Days) {
+    applied.push(isBn ? 'গত ৩০ দিনে পেমেন্ট নেই' : 'No payment in last 30 days');
+  }
+  return applied;
+}
+
+export interface PrepareDuesReportParams {
+  lang: Language;
+  instituteName: string;
+  className: string;
+  selectedClassId: string; // 'all' or specific classId
+  asOfISO: string; // YYYY-MM-DD
+  asOfDate: string; // dd-mm-yyyy
+  generatedDate: string; // dd-mm-yyyy
+  students: StudentDoc[];
+  charges: ChargeDoc[];
+  payments: PaymentDoc[];
+  unpaidMonthlyByStudent: Map<string, { unpaidMonths: Array<{ month: string; amount: number }> }>;
+  latestPaymentByStudent: Map<string, string>;
+  filters: DuesReportFilterState;
+  formatDate: (iso: string) => string;
+  daysBetween: (fromISO: string, toISO: string) => number;
+}
+
+export function prepareDuesReportInput(params: PrepareDuesReportParams): DuesReportInput {
+  const scopeStudents = params.students.filter(
+    (s) => s.active && (params.selectedClassId === 'all' || s.classId === params.selectedClassId)
+  );
+  const scopeIds = new Set(scopeStudents.map((s) => s.id));
+
+  let totalBilled = 0;
+  for (const ch of params.charges) {
+    if (ch.voided || !scopeIds.has(ch.studentId)) continue;
+    totalBilled += Math.round(ch.amount);
+  }
+
+  let totalCollected = 0;
+  for (const p of params.payments) {
+    if (p.voided || !scopeIds.has(p.studentId)) continue;
+    totalCollected += Math.round(p.amount);
+  }
+
+  let studentsWithDuesCount = 0;
+  let totalDue = 0;
+  const fullyPaidNames: string[] = [];
+  const advanceNames: string[] = [];
+  for (const s of scopeStudents) {
+    if (s.balance > 0) {
+      studentsWithDuesCount += 1;
+      totalDue += Math.round(s.balance);
+    } else if (s.balance === 0) {
+      fullyPaidNames.push(s.name);
+    } else {
+      advanceNames.push(s.name);
+    }
+  }
+
+  const q = (params.filters.search ?? '').trim().toLowerCase();
+  const monthFilter = (params.filters.selectedMonth ?? '').trim();
+  const hasMonthFilter = /^\d{4}-\d{2}$/.test(monthFilter);
+  const noPayment30 = Boolean(params.filters.noPayment30Days);
+
+  const dueStudents = scopeStudents
+    .filter((s) => {
+      if (!(s.balance > 0)) return false;
+
+      if (noPayment30) {
+        const lastPaidOn = params.latestPaymentByStudent.get(s.id);
+        if (lastPaidOn && params.daysBetween(lastPaidOn, params.asOfISO) <= 30) {
+          return false;
+        }
+      }
+
+      if (hasMonthFilter) {
+        const info = params.unpaidMonthlyByStudent.get(s.id);
+        if (!info || !info.unpaidMonths.some((u) => u.month === monthFilter)) {
+          return false;
+        }
+      }
+
+      if (!q) return true;
+      return (
+        s.name.toLowerCase().includes(q) ||
+        s.guardianName.toLowerCase().includes(q) ||
+        s.phone.toLowerCase().includes(q) ||
+        s.roll.toLowerCase().includes(q)
+      );
+    })
+    .sort(
+      (a, b) =>
+        b.balance - a.balance ||
+        a.roll.localeCompare(b.roll, undefined, { numeric: true }) ||
+        a.name.localeCompare(b.name)
+    );
+
+  const unpaidYearSet = new Set<string>();
+  for (const s of dueStudents) {
+    const info = params.unpaidMonthlyByStudent.get(s.id);
+    if (!info) continue;
+    for (const u of info.unpaidMonths) {
+      unpaidYearSet.add(u.month.slice(0, 4));
+    }
+  }
+  const includeYear = unpaidYearSet.size > 1;
+
+  const rows: DuesReportRow[] = dueStudents.map((s) => {
+    const unpaidInfo = params.unpaidMonthlyByStudent.get(s.id);
+    const unpaidMonths = unpaidInfo
+      ? unpaidInfo.unpaidMonths
+          .map((u) => formatShortMonthLabel(u.month, params.lang, includeYear))
+          .join(', ')
+      : '—';
+    const lastPaidOn = params.latestPaymentByStudent.get(s.id);
+    const lastPaymentDate = lastPaidOn ? params.formatDate(lastPaidOn) : '—';
+    const lastPaymentOld = Boolean(
+      lastPaidOn && params.daysBetween(lastPaidOn, params.asOfISO) > 30
+    );
+    return {
+      roll: s.roll,
+      name: s.name,
+      unpaidMonths,
+      lastPaymentDate,
+      lastPaymentOld,
+      dueAmount: Math.round(s.balance),
+    };
+  });
+
+  const appliedFilters = buildAppliedFilterLabels(params.filters, params.lang);
+
+  return {
+    lang: params.lang,
+    instituteName: params.instituteName,
+    className: params.className,
+    asOfDate: params.asOfDate,
+    generatedDate: params.generatedDate,
+    totalStudentsCount: scopeStudents.length,
+    studentsWithDuesCount,
+    totalBilled,
+    totalCollected,
+    totalDue,
+    fullyPaidNames,
+    advanceNames,
+    appliedFilters: appliedFilters.length > 0 ? appliedFilters : undefined,
+    rows,
+  };
+}
+
 export function buildDuesReportHtml(input: DuesReportInput): string {
   const {
     lang,
@@ -245,14 +417,22 @@ export function buildDuesReportHtml(input: DuesReportInput): string {
 
   const isBn = lang === 'bn';
   const fullyPaidNames = input.fullyPaidNames ?? [];
-  const totalStudentsCount = input.totalStudentsCount ?? rows.length + fullyPaidNames.length;
-  const totalDue = rows.reduce((sum, r) => sum + Math.max(0, Math.round(r.dueAmount)), 0);
+  const advanceNames = input.advanceNames ?? [];
+  const studentsWithDuesCount = input.studentsWithDuesCount ?? rows.length;
+  const totalStudentsCount =
+    input.totalStudentsCount ??
+    studentsWithDuesCount + fullyPaidNames.length + advanceNames.length;
+  const listedTotalDue = rows.reduce((sum, r) => sum + Math.max(0, Math.round(r.dueAmount)), 0);
+  const cardTotalDue =
+    input.totalDue !== undefined ? Math.max(0, Math.round(input.totalDue)) : listedTotalDue;
+  const appliedFilters = (input.appliedFilters ?? []).map((f) => f.trim()).filter(Boolean);
 
   const labels = isBn
     ? {
         docTitle: 'বকেয়া রিপোর্ট',
         title: 'বকেয়া রিপোর্ট',
         asOf: 'তারিখ',
+        filtersAppliedPrefix: 'প্রযুক্ত ফিল্টার:',
         studentsWithDues: 'বকেয়া থাকা ছাত্রছাত্রী',
         of: 'মোট',
         totalBilledCollected: 'মোট বিল / আদায়',
@@ -264,7 +444,9 @@ export function buildDuesReportHtml(input: DuesReportInput): string {
         colLastPayment: 'শেষ পেমেন্ট',
         colDue: 'বকেয়া',
         total: 'মোট',
+        listedTotal: 'তালিকার মোট',
         fullyPaidPrefix: 'সম্পূর্ণ পরিশোধিত:',
+        advancePrefix: 'অগ্রিম:',
         oldNote: 'লাল রঙের শেষ পেমেন্ট তারিখ মানে ৩০ দিনের বেশি পেমেন্ট নেই।',
         noDuesRow: 'কোনো বকেয়া নেই।',
       }
@@ -272,6 +454,7 @@ export function buildDuesReportHtml(input: DuesReportInput): string {
         docTitle: 'Dues Report',
         title: 'Dues Report',
         asOf: 'As of',
+        filtersAppliedPrefix: 'Filters applied:',
         studentsWithDues: 'Students with dues',
         of: 'of',
         totalBilledCollected: 'Total billed / collected',
@@ -283,10 +466,19 @@ export function buildDuesReportHtml(input: DuesReportInput): string {
         colLastPayment: 'Last payment',
         colDue: 'Due',
         total: 'Total',
+        listedTotal: 'Listed total',
         fullyPaidPrefix: 'Fully paid:',
+        advancePrefix: 'Advance:',
         oldNote: 'A last-payment date in red means no payment for over 30 days.',
         noDuesRow: 'No pending dues.',
       };
+
+  const footerLabel = listedTotalDue !== cardTotalDue ? labels.listedTotal : labels.total;
+
+  const filtersNoteHtml =
+    appliedFilters.length > 0
+      ? `<div class="meta">${escapeHtml(labels.filtersAppliedPrefix)} ${escapeHtml(appliedFilters.join(', '))}</div>`
+      : '';
 
   const rowsHtml =
     rows.length === 0
@@ -300,10 +492,19 @@ export function buildDuesReportHtml(input: DuesReportInput): string {
           })
           .join('\n');
 
-  const noteHtml =
-    fullyPaidNames.length > 0
-      ? `${escapeHtml(labels.fullyPaidPrefix)} <b style="color:var(--brand)">${escapeHtml(fullyPaidNames.join(', '))}</b>. ${escapeHtml(labels.oldNote)}`
-      : escapeHtml(labels.oldNote);
+  const noteLines: string[] = [];
+  if (fullyPaidNames.length > 0) {
+    noteLines.push(
+      `${escapeHtml(labels.fullyPaidPrefix)} <b style="color:var(--brand)">${escapeHtml(fullyPaidNames.join(', '))}</b>.`
+    );
+  }
+  if (advanceNames.length > 0) {
+    noteLines.push(
+      `${escapeHtml(labels.advancePrefix)} <b style="color:var(--brand)">${escapeHtml(advanceNames.join(', '))}</b>.`
+    );
+  }
+  noteLines.push(escapeHtml(labels.oldNote));
+  const noteHtml = noteLines.join('<br>');
 
   const countSubHtml = isBn
     ? `<small>(${labels.of} ${totalStudentsCount})</small>`
@@ -324,12 +525,12 @@ ${styles}
 <section class="report dues">
 <div class="hd">
 <div><div class="inst">${escapeHtml(instituteName)}</div><div class="sub">Fee Manager</div></div>
-<div><h1>${escapeHtml(labels.title)}</h1><div class="meta">${escapeHtml(className)} &middot; ${escapeHtml(labels.asOf)} ${escapeHtml(asOfDate)}</div></div>
+<div><h1>${escapeHtml(labels.title)}</h1><div class="meta">${escapeHtml(className)} &middot; ${escapeHtml(labels.asOf)} ${escapeHtml(asOfDate)}</div>${filtersNoteHtml}</div>
 </div>
 <div class="cards">
-<div class="card"><div class="lb">${escapeHtml(labels.studentsWithDues)}</div><div class="v">${rows.length} ${countSubHtml}</div></div>
+<div class="card"><div class="lb">${escapeHtml(labels.studentsWithDues)}</div><div class="v">${studentsWithDuesCount} ${countSubHtml}</div></div>
 <div class="card"><div class="lb">${escapeHtml(labels.totalBilledCollected)}</div><div class="v">&#8377;${formatIndianInt(totalBilled)} <small>/ &#8377;${formatIndianInt(totalCollected)}</small></div></div>
-<div class="card alert"><div class="lb">${escapeHtml(labels.totalDue)}</div><div class="v">&#8377;${formatIndianInt(totalDue)}</div></div>
+<div class="card alert"><div class="lb">${escapeHtml(labels.totalDue)}</div><div class="v">&#8377;${formatIndianInt(cardTotalDue)}</div></div>
 </div>
 <h2>${escapeHtml(labels.tableHeading)}</h2>
 <table class="t">
@@ -337,7 +538,7 @@ ${styles}
 <tbody>
 ${rowsHtml}
 </tbody>
-<tfoot><tr><td><br></td><td>${escapeHtml(labels.total)}</td><td><br></td><td><br></td><td class="num due-amt">&#8377;${formatIndianInt(totalDue)}</td></tr></tfoot>
+<tfoot><tr><td><br></td><td>${escapeHtml(footerLabel)}</td><td><br></td><td><br></td><td class="num due-amt">&#8377;${formatIndianInt(listedTotalDue)}</td></tr></tfoot>
 </table>
 <div class="note">${noteHtml}</div>
 </section>
@@ -358,12 +559,14 @@ export function buildMonthSheetHtml(input: MonthSheetInput): string {
   } = input;
 
   const isBn = lang === 'bn';
+  const appliedFilters = (input.appliedFilters ?? []).map((f) => f.trim()).filter(Boolean);
   const labels = isBn
     ? {
         docTitle: 'মাসভিত্তিক ফি শিট',
         title: 'মাসভিত্তিক ফি শিট',
         allStudents: 'সকল ছাত্রছাত্রী',
         asOf: 'তারিখ',
+        filtersAppliedPrefix: 'প্রযুক্ত ফিল্টার:',
         colRoll: 'রোল',
         colStudent: 'ছাত্রছাত্রী',
         colBilled: 'বিল',
@@ -384,6 +587,7 @@ export function buildMonthSheetHtml(input: MonthSheetInput): string {
         title: 'Month-wise Fee Sheet',
         allStudents: 'All students',
         asOf: 'As of',
+        filtersAppliedPrefix: 'Filters applied:',
         colRoll: 'Roll',
         colStudent: 'Student',
         colBilled: 'Billed',
@@ -406,6 +610,11 @@ export function buildMonthSheetHtml(input: MonthSheetInput): string {
   const totalBilled = rows.reduce((sum, r) => sum + Math.round(r.billed), 0);
   const totalPaid = rows.reduce((sum, r) => sum + Math.round(r.paid), 0);
   const totalDue = rows.reduce((sum, r) => sum + Math.max(0, Math.round(r.due)), 0);
+
+  const filtersNoteHtml =
+    appliedFilters.length > 0
+      ? `<div class="meta">${escapeHtml(labels.filtersAppliedPrefix)} ${escapeHtml(appliedFilters.join(', '))}</div>`
+      : '';
 
   const skippedRightHtml =
     skippedMonthNames && skippedMonthNames.length > 0
@@ -482,7 +691,7 @@ export function buildMonthSheetHtml(input: MonthSheetInput): string {
       return `<section class="report sheet">
 <div class="hd">
 <div><div class="inst">${escapeHtml(instituteName)}</div><div class="sub">Fee Manager</div></div>
-<div><h1>${escapeHtml(labels.title)}</h1><div class="meta">${escapeHtml(className)} &middot; ${escapeHtml(labels.allStudents)} &middot; ${escapeHtml(labels.asOf)} ${escapeHtml(asOfDate)}${partSuffix}</div></div>
+<div><h1>${escapeHtml(labels.title)}</h1><div class="meta">${escapeHtml(className)} &middot; ${escapeHtml(labels.allStudents)} &middot; ${escapeHtml(labels.asOf)} ${escapeHtml(asOfDate)}${partSuffix}</div>${filtersNoteHtml}</div>
 </div>
 <table class="t">
 <thead><tr><th scope="col" style="width:${rollWidth}%">${escapeHtml(labels.colRoll)}</th><th scope="col" style="width:${studentWidth}%">${escapeHtml(labels.colStudent)}</th>${monthHeadersHtml}${summaryHeadersHtml}</tr></thead>
