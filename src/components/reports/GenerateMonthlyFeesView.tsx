@@ -33,6 +33,7 @@ import {
   MonthlyFeeSkipReason,
   UserRole,
 } from '../../types';
+import { formatShortMonthLabel } from '../../reports/feeReportTemplate';
 import { formatMonthLabel } from '../../utils/messageTemplates';
 
 interface GenerateMonthlyFeesViewProps {
@@ -127,6 +128,21 @@ export const GenerateMonthlyFeesView: React.FC<GenerateMonthlyFeesViewProps> = (
   const isSingleSelectedClassNoFeeMonth =
     selectedClassId !== 'all' && noFeeClassesForMonth.length > 0;
 
+  const endedClassesForMonth = useMemo(() => {
+    if (!/^\d{4}-\d{2}$/.test(month)) return [];
+    const candidates =
+      selectedClassId === 'all' ? activeClasses : selectedClassDoc ? [selectedClassDoc] : [];
+    return candidates.filter(
+      (c) =>
+        Boolean(c.feesEndMonth) &&
+        month > c.feesEndMonth! &&
+        !c.noFeeMonths?.includes(month)
+    );
+  }, [activeClasses, month, selectedClassDoc, selectedClassId]);
+
+  const isSingleSelectedClassEndedMonth =
+    selectedClassId !== 'all' && endedClassesForMonth.length > 0;
+
   const unifiedRows = useMemo<UnifiedPreviewRow[]>(() => {
     if (!preview) return [];
     const list: UnifiedPreviewRow[] = [
@@ -214,7 +230,8 @@ export const GenerateMonthlyFeesView: React.FC<GenerateMonthlyFeesViewProps> = (
       loadingPreview ||
       !isOnline ||
       versionBlocked ||
-      isSingleSelectedClassNoFeeMonth
+      isSingleSelectedClassNoFeeMonth ||
+      isSingleSelectedClassEndedMonth
     ) {
       return;
     }
@@ -297,6 +314,8 @@ export const GenerateMonthlyFeesView: React.FC<GenerateMonthlyFeesViewProps> = (
         return t.skipReasonInactive;
       case 'no_fee_month':
         return t.skipReasonNoFeeMonth;
+      case 'class_ended':
+        return t.skipReasonClassEnded;
     }
   };
 
@@ -315,7 +334,8 @@ export const GenerateMonthlyFeesView: React.FC<GenerateMonthlyFeesViewProps> = (
     !generating &&
     isOnline &&
     !versionBlocked &&
-    !isSingleSelectedClassNoFeeMonth;
+    !isSingleSelectedClassNoFeeMonth &&
+    !isSingleSelectedClassEndedMonth;
 
   const confirmDesc = preview
     ? t.generateConfirmDesc
@@ -448,6 +468,22 @@ export const GenerateMonthlyFeesView: React.FC<GenerateMonthlyFeesViewProps> = (
               .replace('{classes}', noFeeClassesForMonth.map((c) => c.name).join(', '))}
           </div>
         )}
+
+        {/* Notice Banner (fee collection ended for class) */}
+        {endedClassesForMonth.map((cls) => (
+          <div
+            key={cls.id}
+            role="status"
+            className="rounded-xl border border-[#E8C97A] bg-[#FFF6E5] px-4 py-3 text-[15px] md:text-sm font-bold text-[#1B2430]"
+          >
+            {t.feesEndedBanner
+              .replace('{class}', cls.name)
+              .replace(
+                '{month}',
+                `${formatShortMonthLabel(cls.feesEndMonth!, lang, false)} ${cls.feesEndMonth!.slice(0, 4)}`
+              )}
+          </div>
+        ))}
 
         {monthLocked && (
           <div

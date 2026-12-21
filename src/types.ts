@@ -24,6 +24,8 @@ export interface ClassDoc {
   studentCount: number;
   totalDues: number;
   noFeeMonths?: string[]; // YYYY-MM strings where no monthly fee is generated
+  feesEndMonth?: string; // YYYY-MM last month fees are charged; missing = no end
+  feesEndedAt?: number; // epoch ms timestamp when fee collection was ended
   createdAt?: unknown;
   schemaVersion: number;
   hasPendingWrites?: boolean;
@@ -204,7 +206,8 @@ export type MonthlyFeeSkipReason =
   | 'zero_fee'
   | 'inactive'
   | 'joined_after_month'
-  | 'no_fee_month';
+  | 'no_fee_month'
+  | 'class_ended';
 
 export interface MonthlyFeeBillableStudent {
   studentId: string;

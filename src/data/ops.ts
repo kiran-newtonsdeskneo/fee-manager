@@ -16,6 +16,7 @@ import {
   Unsubscribe,
   clearIndexedDbPersistence,
   collection,
+  deleteField,
   doc,
   documentId,
   getDoc,
@@ -959,11 +960,24 @@ function normalizeNoFeeMonths(raw: unknown): string[] {
   return Array.from(valid).sort();
 }
 
+function normalizeFeesEndMonth(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  return /^\d{4}-\d{2}$/.test(trimmed) ? trimmed : undefined;
+}
+
+function normalizeFeesEndedAt(raw: unknown): number | undefined {
+  if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) return undefined;
+  return Math.round(raw);
+}
+
 function mapClassDoc(
   id: string,
   data: Record<string, unknown>,
   hasPendingWrites: boolean
 ): ClassDoc {
+  const feesEndMonth = normalizeFeesEndMonth(data.feesEndMonth);
+  const feesEndedAt = normalizeFeesEndedAt(data.feesEndedAt);
   return {
     id,
     name: String(data.name ?? ''),
@@ -972,6 +986,8 @@ function mapClassDoc(
     studentCount: Math.round(Number(data.studentCount ?? 0)),
     totalDues: toIntMoney(Number(data.totalDues ?? 0)),
     noFeeMonths: normalizeNoFeeMonths(data.noFeeMonths),
+    ...(feesEndMonth ? { feesEndMonth } : {}),
+    ...(feesEndedAt !== undefined ? { feesEndedAt } : {}),
     createdAt: data.createdAt,
     schemaVersion: Number(data.schemaVersion ?? SCHEMA_VERSION),
     hasPendingWrites,
@@ -1032,6 +1048,8 @@ export async function createClass(input: {
   name: string;
   defaultMonthlyFee: number;
   noFeeMonths?: string[];
+  feesEndMonth?: string;
+  feesEndedAt?: number;
   byUid: string;
 }): Promise<string> {
   assertWritesAllowed();
@@ -1040,9 +1058,11 @@ export async function createClass(input: {
   const fee = toIntMoney(input.defaultMonthlyFee);
   const name = input.name.trim();
   const noFeeMonths = normalizeNoFeeMonths(input.noFeeMonths);
+  const feesEndMonth = normalizeFeesEndMonth(input.feesEndMonth);
+  const feesEndedAt = normalizeFeesEndedAt(input.feesEndedAt);
 
   const batch = writeBatch(db);
-  batch.set(doc(db, 'classes', classId), {
+  const payload: Record<string, unknown> = {
     name,
     defaultMonthlyFee: fee,
     active: true,
@@ -1051,7 +1071,11 @@ export async function createClass(input: {
     noFeeMonths,
     createdAt: serverTimestamp(),
     schemaVersion: SCHEMA_VERSION,
-  });
+  };
+  if (feesEndMonth) payload.feesEndMonth = feesEndMonth;
+  if (feesEndedAt !== undefined) payload.feesEndedAt = feesEndedAt;
+
+  batch.set(doc(db, 'classes', classId), payload);
 
   addAuditLogToBatch(batch, {
     action: 'create',
@@ -1071,6 +1095,8 @@ export async function updateClass(input: {
   name: string;
   defaultMonthlyFee: number;
   noFeeMonths?: string[];
+  feesEndMonth?: string | null;
+  feesEndedAt?: number | null;
   byUid: string;
 }): Promise<void> {
   assertWritesAllowed();
@@ -1085,6 +1111,29 @@ export async function updateClass(input: {
   if (input.noFeeMonths !== undefined) {
     updatePayload.noFeeMonths = normalizeNoFeeMonths(input.noFeeMonths);
   }
+  let auditNote = '';
+  if (input.feesEndMonth !== undefined) {
+    if (input.feesEndMonth === null) {
+      updatePayload.feesEndMonth = deleteField();
+      auditNote = ' · Reopened fee collection';
+    } else {
+      const normalized = normalizeFeesEndMonth(input.feesEndMonth);
+      if (normalized) {
+        updatePayload.feesEndMonth = normalized;
+        auditNote = ` · Fees ended after ${normalized}`;
+      }
+    }
+  }
+  if (input.feesEndedAt !== undefined) {
+    if (input.feesEndedAt === null) {
+      updatePayload.feesEndedAt = deleteField();
+    } else {
+      const normalizedMs = normalizeFeesEndedAt(input.feesEndedAt);
+      if (normalizedMs !== undefined) {
+        updatePayload.feesEndedAt = normalizedMs;
+      }
+    }
+  }
 
   const batch = writeBatch(db);
   batch.update(doc(db, 'classes', input.classId), updatePayload);
@@ -1093,7 +1142,7 @@ export async function updateClass(input: {
     action: 'update',
     entity: 'class',
     entityId: input.classId,
-    summary: `Updated class ${name} (fee ₹${fee})`,
+    summary: `Updated class ${name} (fee ₹${fee})${auditNote}`,
     by: input.byUid,
   });
 
@@ -1821,6 +1870,19 @@ export async function previewMonthlyFees(input: {
       continue;
     }
 
+    if (cls && cls.feesEndMonth && input.month > cls.feesEndMonth) {
+      skipped.push({
+        studentId: stu.id,
+        name: stu.name,
+        roll: stu.roll,
+        classId: stu.classId,
+        className,
+        monthlyFee: fee,
+        reason: 'class_ended',
+      });
+      continue;
+    }
+
     if (!stu.active) {
       skipped.push({
         studentId: stu.id,
@@ -1943,17 +2005,20 @@ export async function generateMonthlyFeesInChunks(input: {
     overrideReason: input.lockedMonthOverrideReason,
   });
 
-  // Defense-in-depth: skip any student whose class marks input.month as a no-fee month (no extra Firestore reads)
-  const noFeeClassIds = new Set<string>();
+  // Defense-in-depth: skip any student whose class marks input.month as a no-fee month or ended before input.month (no extra Firestore reads)
+  const blockedClassIds = new Set<string>();
   if (input.classes) {
     for (const cls of input.classes) {
-      if (cls.noFeeMonths?.includes(input.month)) {
-        noFeeClassIds.add(cls.id);
+      if (
+        cls.noFeeMonths?.includes(input.month) ||
+        (cls.feesEndMonth && input.month > cls.feesEndMonth)
+      ) {
+        blockedClassIds.add(cls.id);
       }
     }
   }
-  const effectiveBillable = noFeeClassIds.size
-    ? input.billable.filter((item) => !noFeeClassIds.has(item.classId))
+  const effectiveBillable = blockedClassIds.size
+    ? input.billable.filter((item) => !blockedClassIds.has(item.classId))
     : input.billable;
 
   if (effectiveBillable.length === 0) {

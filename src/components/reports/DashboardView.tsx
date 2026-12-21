@@ -195,6 +195,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           activeClasses.every((cls) => cls.noFeeMonths?.includes(selectedMonth))
         : Boolean(classMap.get(classFilter)?.noFeeMonths?.includes(selectedMonth));
 
+    const isFeesEndedMonth =
+      classFilter === 'all'
+        ? activeClasses.length > 0 &&
+          activeClasses.every(
+            (cls) => Boolean(cls.feesEndMonth) && selectedMonth > cls.feesEndMonth!
+          )
+        : (() => {
+            const cls = classMap.get(classFilter);
+            return Boolean(cls?.feesEndMonth && selectedMonth > cls.feesEndMonth);
+          })();
+
     // 3. Collection rate, all time (total non-voided payments / total non-voided charges)
     const allTimeCollected = filteredPayments.reduce(
       (sum, p) => sum + Math.max(0, Math.round(p.amount)),
@@ -220,6 +231,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       billedThisMonth,
       billedStudentCount: billedStudentIds.size,
       isNoFeeMonth,
+      isFeesEndedMonth,
       allTimeCollected,
       allTimeCharged,
       collectionRatePct,
@@ -344,9 +356,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const billedSubtext =
     kpis.isNoFeeMonth && kpis.billedThisMonth === 0
       ? t.dashboardFeeFreeMonth
-      : kpis.billedStudentCount === 1
-        ? t.dashboardStudentsBilledCountOne
-        : t.dashboardStudentsBilledCount.replace('{count}', String(kpis.billedStudentCount));
+      : kpis.isFeesEndedMonth && kpis.billedThisMonth === 0
+        ? t.dashboardFeesEnded
+        : kpis.billedStudentCount === 1
+          ? t.dashboardStudentsBilledCountOne
+          : t.dashboardStudentsBilledCount.replace('{count}', String(kpis.billedStudentCount));
 
   const handleSendReminder = (student: StudentDoc) => {
     const bill = computeDemandBillForStudent({

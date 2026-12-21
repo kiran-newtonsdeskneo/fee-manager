@@ -44,7 +44,8 @@ import {
   updateUserAccount,
 } from '../data/ops';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
-import { formatRupees, getFriendlyErrorMessage, translations } from '../i18n/translations';
+import { formatRupees, getFriendlyErrorMessage, todayISO, translations } from '../i18n/translations';
+import { formatShortMonthLabel } from '../reports/feeReportTemplate';
 import {
   AppConfigDoc,
   ChargeDoc,
@@ -186,6 +187,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const [noFeeMonthInput, setNoFeeMonthInput] = useState('');
   const [savingClass, setSavingClass] = useState(false);
   const [confirmDeactivateClass, setConfirmDeactivateClass] = useState<ClassDoc | null>(null);
+  const [endingFeesClass, setEndingFeesClass] = useState<ClassDoc | null>(null);
+  const [endFeesMonthInput, setEndFeesMonthInput] = useState('');
+  const [confirmReopenFeesClass, setConfirmReopenFeesClass] = useState<ClassDoc | null>(null);
 
   // User modal state
   const [createTeacherOpen, setCreateTeacherOpen] = useState(false);
@@ -353,6 +357,77 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     } catch (err) {
       setError(getFriendlyErrorMessage(err, lang));
       setConfirmDeactivateClass(null);
+    } finally {
+      setSavingClass(false);
+    }
+  };
+
+  const getDefaultFeesEndMonth = (classId: string): string => {
+    let latest: string | null = null;
+    for (const ch of charges) {
+      if (
+        !ch.voided &&
+        ch.type === 'monthly' &&
+        ch.classId === classId &&
+        ch.month &&
+        /^\d{4}-\d{2}$/.test(ch.month)
+      ) {
+        if (!latest || ch.month > latest) latest = ch.month;
+      }
+    }
+    return latest || todayISO().slice(0, 7);
+  };
+
+  const openEndFeeCollection = (cls: ClassDoc) => {
+    setError(null);
+    setEndingFeesClass(cls);
+    setEndFeesMonthInput(getDefaultFeesEndMonth(cls.id));
+  };
+
+  const handleConfirmEndFeeCollection = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!endingFeesClass || savingClass) return;
+    const trimmedMonth = endFeesMonthInput.trim();
+    if (!/^\d{4}-\d{2}$/.test(trimmedMonth)) {
+      setError(t.errRequiredFields);
+      return;
+    }
+    setSavingClass(true);
+    setError(null);
+    try {
+      await updateClass({
+        classId: endingFeesClass.id,
+        name: endingFeesClass.name,
+        defaultMonthlyFee: endingFeesClass.defaultMonthlyFee,
+        feesEndMonth: trimmedMonth,
+        feesEndedAt: Date.now(),
+        byUid: currentUser.id,
+      });
+      setEndingFeesClass(null);
+    } catch (err) {
+      setError(getFriendlyErrorMessage(err, lang));
+    } finally {
+      setSavingClass(false);
+    }
+  };
+
+  const handleConfirmReopenFeeCollection = async () => {
+    if (!confirmReopenFeesClass || savingClass) return;
+    setSavingClass(true);
+    setError(null);
+    try {
+      await updateClass({
+        classId: confirmReopenFeesClass.id,
+        name: confirmReopenFeesClass.name,
+        defaultMonthlyFee: confirmReopenFeesClass.defaultMonthlyFee,
+        feesEndMonth: null,
+        feesEndedAt: null,
+        byUid: currentUser.id,
+      });
+      setConfirmReopenFeesClass(null);
+    } catch (err) {
+      setError(getFriendlyErrorMessage(err, lang));
+      setConfirmReopenFeesClass(null);
     } finally {
       setSavingClass(false);
     }
@@ -785,48 +860,78 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 ) : (
                   <div className="mt-4 divide-y divide-slate-100">
                     {activeClasses.map((cls) => (
-                      <div key={cls.id} className="flex items-center justify-between gap-3 py-3">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <p className="truncate text-[17px] md:text-base font-bold text-slate-900">
-                              {cls.name}
-                            </p>
-                            <SyncBadge hasPendingWrites={cls.hasPendingWrites} lang={lang} />
-                          </div>
-                          <p className="text-[15px] md:text-sm text-slate-600 tabular-nums">
-                            {formatRupees(cls.defaultMonthlyFee)} · {cls.studentCount}{' '}
-                            {t.studentsCountLabel}
-                          </p>
-                          {(cls.noFeeMonths?.length ?? 0) > 0 && (
-                            <div className="mt-1.5 flex flex-wrap gap-1.5">
-                              {cls.noFeeMonths!.map((m) => (
-                                <span
-                                  key={m}
-                                  className="inline-flex items-center rounded-full border border-[#E8C97A] bg-[#FFF6E5] px-2.5 py-0.5 text-xs font-semibold text-[#1B2430]"
-                                >
-                                  {t.noFeeMonthsLabel}: {formatMonthLabel(m, lang)}
+                      <div key={cls.id} className="space-y-2.5 py-3">
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                              <p className="truncate text-[17px] md:text-base font-bold text-slate-900">
+                                {cls.name}
+                              </p>
+                              <SyncBadge hasPendingWrites={cls.hasPendingWrites} lang={lang} />
+                              {cls.feesEndMonth && (
+                                <span className="inline-flex items-center rounded-full border border-slate-300 bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
+                                  {t.feesEndedBadge.replace(
+                                    '{month}',
+                                    `${formatShortMonthLabel(cls.feesEndMonth, lang, false)} ${cls.feesEndMonth.slice(0, 4)}`
+                                  )}
                                 </span>
-                              ))}
+                              )}
                             </div>
-                          )}
+                            <p className="text-[15px] md:text-sm text-slate-600 tabular-nums">
+                              {formatRupees(cls.defaultMonthlyFee)} · {cls.studentCount}{' '}
+                              {t.studentsCountLabel}
+                            </p>
+                            {(cls.noFeeMonths?.length ?? 0) > 0 && (
+                              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                                {cls.noFeeMonths!.map((m) => (
+                                  <span
+                                    key={m}
+                                    className="inline-flex items-center rounded-full border border-[#E8C97A] bg-[#FFF6E5] px-2.5 py-0.5 text-xs font-semibold text-[#1B2430]"
+                                  >
+                                    {t.noFeeMonthsLabel}: {formatMonthLabel(m, lang)}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => openEditClass(cls)}
+                              aria-label={t.editButton}
+                              className="flex h-12 w-12 md:h-11 md:w-11 items-center justify-center rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
+                            >
+                              <Pencil className="h-5 w-5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeactivateClass(cls)}
+                              aria-label={t.deactivateButton}
+                              className="flex h-12 w-12 md:h-11 md:w-11 items-center justify-center rounded-xl border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+                            >
+                              <Trash2 className="h-5 w-5" />
+                            </button>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => openEditClass(cls)}
-                            aria-label={t.editButton}
-                            className="flex h-12 w-12 md:h-11 md:w-11 items-center justify-center rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00C896]"
-                          >
-                            <Pencil className="h-5 w-5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeactivateClass(cls)}
-                            aria-label={t.deactivateButton}
-                            className="flex h-12 w-12 md:h-11 md:w-11 items-center justify-center rounded-xl border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
-                          >
-                            <Trash2 className="h-5 w-5" />
-                          </button>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          {cls.feesEndMonth ? (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmReopenFeesClass(cls)}
+                              className="inline-flex min-h-[44px] md:min-h-[36px] items-center justify-center rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-[14px] md:text-xs font-semibold text-slate-800 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B7A5A]"
+                            >
+                              {t.reopenFeeCollectionButton}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => openEndFeeCollection(cls)}
+                              className="inline-flex min-h-[44px] md:min-h-[36px] items-center justify-center rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-[14px] md:text-xs font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B7A5A]"
+                            >
+                              {t.endFeeCollectionButton}
+                            </button>
+                          )}
                         </div>
                       </div>
                     ))}
@@ -1456,6 +1561,97 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         loading={savingClass}
         onConfirm={() => void handleDeactivateClass()}
         onCancel={() => setConfirmDeactivateClass(null)}
+      />
+
+      {/* End Fee Collection Dialog */}
+      {endingFeesClass && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="end-fees-dialog-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !savingClass) setEndingFeesClass(null);
+          }}
+        >
+          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 id="end-fees-dialog-title" className="text-[20px] md:text-lg font-bold text-[#1B2430]">
+                  {t.endFeeCollectionDialogTitle}
+                </h3>
+                <p className="mt-0.5 text-[15px] md:text-sm font-semibold text-[#5B6675]">
+                  {endingFeesClass.name}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={savingClass}
+                onClick={() => setEndingFeesClass(null)}
+                aria-label={t.closeButton}
+                className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={(e) => void handleConfirmEndFeeCollection(e)} className="space-y-4">
+              <div>
+                <label
+                  htmlFor="end-fees-month"
+                  className="block text-[15px] md:text-sm font-semibold text-[#1B2430]"
+                >
+                  {t.lastMonthFeesChargedLabel}
+                </label>
+                <input
+                  id="end-fees-month"
+                  type="month"
+                  required
+                  value={endFeesMonthInput}
+                  onChange={(e) => setEndFeesMonthInput(e.target.value)}
+                  className="mt-1.5 w-full min-h-[48px] md:min-h-[44px] rounded-xl border border-[#DDE3EA] bg-white px-3.5 py-2 text-[16px] md:text-sm text-[#1B2430] tabular-nums focus:border-[#0B7A5A] focus:outline-none focus:ring-2 focus:ring-[#0B7A5A]/20"
+                />
+              </div>
+
+              <p className="rounded-xl border border-[#E8C97A] bg-[#FFF6E5] px-3.5 py-2.5 text-[14px] md:text-xs text-[#1B2430]">
+                {t.endFeeCollectionDialogDesc}
+              </p>
+
+              <div className="flex flex-col-reverse gap-2.5 sm:flex-row">
+                <button
+                  type="button"
+                  disabled={savingClass}
+                  onClick={() => setEndingFeesClass(null)}
+                  className="w-full sm:flex-1 min-h-[48px] md:min-h-[44px] rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-[16px] md:text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  {t.cancelButton}
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingClass || !/^\d{4}-\d{2}$/.test(endFeesMonthInput)}
+                  className="w-full sm:flex-1 min-h-[48px] md:min-h-[44px] rounded-xl bg-[#1B2430] px-4 py-2.5 text-[16px] md:text-sm font-bold text-white hover:bg-slate-800 disabled:opacity-50"
+                >
+                  {savingClass ? t.savingButton : t.endFeeCollectionButton}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={Boolean(confirmReopenFeesClass)}
+        title={t.reopenFeeCollectionDialogTitle}
+        description={
+          confirmReopenFeesClass
+            ? t.reopenFeeCollectionDialogDesc.replace('{class}', confirmReopenFeesClass.name)
+            : ''
+        }
+        confirmLabel={t.reopenFeeCollectionButton}
+        cancelLabel={t.cancelButton}
+        loading={savingClass}
+        onConfirm={() => void handleConfirmReopenFeeCollection()}
+        onCancel={() => setConfirmReopenFeesClass(null)}
       />
 
       <ConfirmDialog

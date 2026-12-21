@@ -944,6 +944,11 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 min-w-0">
                       <p className="truncate text-[18px] font-bold text-slate-900">{student.name}</p>
+                      {student.monthlyFee === 0 && (
+                        <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600">
+                          {t.freeStudentTag}
+                        </span>
+                      )}
                       <SyncBadge hasPendingWrites={student.hasPendingWrites} lang={lang} />
                     </div>
                     <p className="mt-0.5 truncate text-[15px] md:text-base text-slate-600">
@@ -1085,6 +1090,11 @@ export const StudentsScreen: React.FC<StudentsScreenProps> = ({
                         <td className="px-4 py-3 font-bold text-slate-900">
                           <div className="flex items-center gap-1.5">
                             <span>{student.name}</span>
+                            {student.monthlyFee === 0 && (
+                              <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600">
+                                {t.freeStudentTag}
+                              </span>
+                            )}
                             <SyncBadge hasPendingWrites={student.hasPendingWrites} lang={lang} />
                           </div>
                         </td>

@@ -396,6 +396,7 @@ export const translations = {
     skipReasonInactive: 'নিষ্ক্রিয়',
     skipReasonJoinedAfterMonth: 'এই মাসের পর ভর্তি',
     skipReasonNoFeeMonth: 'ফি-মুক্ত মাস',
+    skipReasonClassEnded: 'ফি আদায় বন্ধ হয়েছে',
     noStudentsToCharge: 'এই মাসে চার্জ করার মতো কোনো যোগ্য ছাত্রছাত্রী নেই।',
     generateChargesButton: 'মাসিক ফি তৈরি করুন',
     generateConfirmTitle: 'মাসিক ফি তৈরি নিশ্চিত করুন',
@@ -414,6 +415,19 @@ export const translations = {
     generateNButton: '{count}টি ফি তৈরি করুন',
     noFeeMonthBanner:
       '{month} মাস {classes}-এর জন্য ফি-মুক্ত মাস। কোনো ফি তৈরি হবে না। ক্লাস এবং শিক্ষক ডায়েরিতে কোনো প্রভাব পড়বে না।',
+    feesEndedBanner:
+      '{class} ক্লাসে {month}-এর পর ফি আদায় বন্ধ হয়েছে। পরবর্তী মাসের জন্য কোনো ফি তৈরি হবে না।',
+    endFeeCollectionButton: 'ফি আদায় বন্ধ করুন',
+    reopenFeeCollectionButton: 'ফি আদায় পুনরায় চালু করুন',
+    feesEndedBadge: '{month}-এর পর ফি বন্ধ',
+    endFeeCollectionDialogTitle: 'ফি আদায় বন্ধ করবেন?',
+    lastMonthFeesChargedLabel: 'শেষ যে মাসের ফি নেওয়া হবে',
+    endFeeCollectionDialogDesc:
+      'এই মাসের পর এই ক্লাসের কোনো ছাত্রছাত্রীর জন্য মাসিক ফি তৈরি হবে না। আগের বকেয়া থেকে যাবে এবং পেমেন্ট নেওয়া যাবে। পরে চাইলে আবার চালু করতে পারবেন।',
+    reopenFeeCollectionDialogTitle: 'ফি আদায় পুনরায় চালু করবেন?',
+    reopenFeeCollectionDialogDesc:
+      '{class} ক্লাসের জন্য ফি আদায় আবার চালু করবেন? পরের মাসগুলো থেকে আবার মাসিক ফি তৈরি করা যাবে।',
+    freeStudentTag: 'ফ্রি',
     noFeeMonthsLabel: 'ফি-মুক্ত মাসসমূহ',
     noFeeMonthsHelp:
       'এই মাসগুলোতে কোনো মাসিক ফি তৈরি হবে না। ক্লাস এবং শিক্ষক ডায়েরিতে কোনো প্রভাব পড়বে না।',
@@ -744,6 +758,7 @@ export const translations = {
     dashboardPaymentsCountOne: '1টি পেমেন্ট',
     dashboardBilledThisMonthLabel: 'এই মাসে বিল',
     dashboardFeeFreeMonth: 'ফি-মুক্ত মাস',
+    dashboardFeesEnded: 'ফি বন্ধ',
     dashboardStudentsBilledCount: '{count} জন ছাত্রছাত্রীর বিল',
     dashboardStudentsBilledCountOne: '1 জন ছাত্রছাত্রীর বিল',
     dashboardCollectionRateLabel: 'আদায়ের হার, সর্বমোট',
@@ -1223,6 +1238,7 @@ export const translations = {
     skipReasonInactive: 'Inactive',
     skipReasonJoinedAfterMonth: 'Joined after this month',
     skipReasonNoFeeMonth: 'Fee-free month',
+    skipReasonClassEnded: 'Fee collection ended',
     noStudentsToCharge: 'No eligible students to charge for this month.',
     generateChargesButton: 'Generate monthly fees',
     generateConfirmTitle: 'Confirm monthly fee generation',
@@ -1241,6 +1257,19 @@ export const translations = {
     generateNButton: 'Generate {count} fees',
     noFeeMonthBanner:
       '{month} is a fee-free month for {classes}. No fees will be generated. Classes and the teacher diary are not affected.',
+    feesEndedBanner:
+      '{class} ended fee collection after {month}. No fees will be generated for later months.',
+    endFeeCollectionButton: 'End fee collection',
+    reopenFeeCollectionButton: 'Reopen fee collection',
+    feesEndedBadge: 'Fees ended after {month}',
+    endFeeCollectionDialogTitle: 'End fee collection?',
+    lastMonthFeesChargedLabel: 'Last month fees are charged',
+    endFeeCollectionDialogDesc:
+      'No monthly fees will be generated after this month for any student of this class. Existing dues stay and payments can still be collected. You can reopen later.',
+    reopenFeeCollectionDialogTitle: 'Reopen fee collection?',
+    reopenFeeCollectionDialogDesc:
+      'Reopen fee collection for {class}? Monthly fees can be generated again for future months.',
+    freeStudentTag: 'Free',
     noFeeMonthsLabel: 'No-fee months',
     noFeeMonthsHelp:
       'No monthly fee will be generated for these months. Classes and teacher diary are not affected.',
@@ -1572,6 +1601,7 @@ export const translations = {
     dashboardPaymentsCountOne: '1 payment',
     dashboardBilledThisMonthLabel: 'Billed this month',
     dashboardFeeFreeMonth: 'Fee-free month',
+    dashboardFeesEnded: 'Fees ended',
     dashboardStudentsBilledCount: '{count} students billed',
     dashboardStudentsBilledCountOne: '1 student billed',
     dashboardCollectionRateLabel: 'Collection rate, all time',
